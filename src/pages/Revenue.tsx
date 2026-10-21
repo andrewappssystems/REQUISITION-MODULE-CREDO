@@ -23,10 +23,18 @@ export function Revenue() {
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
 
-  const { data: entries, isLoading } = useQuery({
+  const { data: entries, isLoading, error: entriesError } = useQuery({
     queryKey: ['revenue'],
     queryFn:  () => getRevenueEntries(),
   })
+
+  const overlappingEntry = (entries ?? []).find(entry =>
+    entry.estate_id === form.estate_id &&
+    form.period_from !== '' &&
+    form.period_to !== '' &&
+    entry.period_from <= form.period_to &&
+    entry.period_to >= form.period_from
+  )
 
   const createMut = useMutation({
     mutationFn: (input: RevenueInput) => {
@@ -55,6 +63,9 @@ export function Revenue() {
     if (form.period_to < form.period_from) {
       setError('Period To must be on or after Period From'); return
     }
+    if (overlappingEntry && !window.confirm(
+      `A rent entry already exists for this estate during ${fmtDate(overlappingEntry.period_from)} to ${fmtDate(overlappingEntry.period_to)}. Save another overlapping entry anyway?`
+    )) return
     try {
       await createMut.mutateAsync(form)
     } catch (err: any) {
@@ -84,6 +95,13 @@ export function Revenue() {
               {error && (
                 <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
                   {error}
+                </div>
+              )}
+              {overlappingEntry && (
+                <div role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                  <strong>Check for a duplicate:</strong> this estate already has a rent entry for
+                  {' '}{fmtDate(overlappingEntry.period_from)} – {fmtDate(overlappingEntry.period_to)}
+                  {' '}({fmtCurrency(overlappingEntry.amount)}). Confirm before saving another entry for an overlapping period.
                 </div>
               )}
               <form onSubmit={handleSubmit} className="space-y-4">
@@ -119,10 +137,10 @@ export function Revenue() {
                     onChange={e => set('notes', e.target.value)}
                     placeholder="Optional"/>
                 </FormField>
-                <Button type="submit" className="w-full" disabled={createMut.isPending}>
+                <Button type="submit" className="w-full" disabled={createMut.isPending || isLoading || !!entriesError}>
                   {createMut.isPending
                     ? <><Spinner className="h-4 w-4"/>Saving…</>
-                    : 'Save entry'}
+                    : isLoading ? 'Checking existing entries…' : 'Save entry'}
                 </Button>
               </form>
             </CardBody>
@@ -133,7 +151,11 @@ export function Revenue() {
         <div className="lg:col-span-2">
           <Card>
             <CardHeader><CardTitle>Recent entries</CardTitle></CardHeader>
-            {isLoading ? <div className="p-6"><PageLoader/></div> : (
+            {entriesError ? (
+              <div role="alert" className="p-5 text-sm text-red-700">
+                Could not check existing revenue entries. Reload this page before saving to avoid a duplicate.
+              </div>
+            ) : isLoading ? <div className="p-6"><PageLoader/></div> : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>

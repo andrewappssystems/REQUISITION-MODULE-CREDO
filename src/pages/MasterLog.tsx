@@ -10,7 +10,7 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
 import type { ReqStatus } from '@/types'
 
-const STATUSES: ReqStatus[] = ['Pending','Approved','Paid','Carried Forward','Rejected']
+const STATUSES: ReqStatus[] = ['Pending','Paid','Rejected']
 
 export function MasterLog() {
   const isStaff = useIsStaffOrAbove()

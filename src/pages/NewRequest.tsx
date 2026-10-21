@@ -10,16 +10,15 @@ import { Button } from '@/components/ui/Button'
 import { Input, Textarea, Select, Label, FormField } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
 import { fmtCurrency } from '@/lib/utils'
-import type { RequisitionInput, ReqPriority, ReqStatus } from '@/types'
+import type { RequisitionInput, ReqPriority } from '@/types'
 
 const PRIORITIES: ReqPriority[] = ['High', 'Medium', 'Low']
-const STATUSES:   ReqStatus[]   = ['Pending', 'Approved', 'Paid']
 
 const EMPTY: RequisitionInput = {
   estate_id: '', category_id: null, category_name: '',
   description: '', reason: '', priority: 'Medium',
   quantity: 1, unit_cost: 0, vendor_cost: 0, vendor_name: '',
-  status: 'Pending', requested_by_name: '',
+  requested_by_name: '',
   payment_method_id: null, payment_method_name: '',
   notes: '', payment_notes: '',
 }
@@ -200,14 +199,8 @@ export function NewRequest() {
         </Card>
 
         <Card className="mb-4">
-          <CardHeader><CardTitle>Status &amp; Payment</CardTitle></CardHeader>
+          <CardHeader><CardTitle>Payment details</CardTitle></CardHeader>
           <CardBody className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField>
-              <Label>Status</Label>
-              <Select value={form.status} onChange={e => set('status', e.target.value as ReqStatus)}>
-                {STATUSES.map(s => <option key={s}>{s}</option>)}
-              </Select>
-            </FormField>
             <FormField>
               <Label>Payment method</Label>
               <Select

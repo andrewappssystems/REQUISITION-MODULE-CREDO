@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
-import { ClipboardList, Clock, CheckCircle, Banknote, Building2, TrendingUp } from 'lucide-react'
+import { ClipboardList, Clock, Banknote, Building2, TrendingUp } from 'lucide-react'
 import { useDashboardKPIs, useSpendByEstate, useSpendByCategory } from '@/hooks/useDashboard'
+import { useAuth } from '@/context/AuthContext'
 import { Card, CardHeader, CardTitle, CardBody } from '@/components/ui/Card'
 import { PageLoader } from '@/components/ui/Spinner'
 import { fmtCurrency } from '@/lib/utils'
@@ -27,17 +29,37 @@ const NAVY = '#1B3A6B'
 const CHART_COLORS = ['#1B3A6B','#2d4f8f','#4d6eb0','#7e97c8','#b0c0df','#d8e0ef']
 
 export function Dashboard() {
+  const { profile } = useAuth()
+  const [now, setNow] = useState(() => new Date())
   const { data: kpis,     isLoading: kLoading } = useDashboardKPIs()
   const { data: byEstate, isLoading: eLoading } = useSpendByEstate()
   const { data: byCat,    isLoading: cLoading } = useSpendByCategory()
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   if (kLoading) return <PageLoader/>
+
+  const hour = now.getHours()
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-        <p className="text-gray-500 text-sm mt-1">Live overview of all requisitions</p>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">
+            {greeting}{profile?.full_name ? `, ${profile.full_name.split(' ')[0]}` : ''}
+          </h1>
+          <p className="text-gray-500 text-sm mt-1">Live overview of all requisitions</p>
+        </div>
+        <time dateTime={now.toISOString()} className="text-sm text-gray-500">
+          {now.toLocaleString('en-UG', {
+            weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+            hour: '2-digit', minute: '2-digit'
+          })}
+        </time>
       </div>
 
       {/* KPI grid */}
@@ -53,19 +75,9 @@ export function Dashboard() {
           color="bg-amber-50"
         />
         <KPICard
-          label="Approved" value={kpis?.approved ?? 0}
-          icon={<CheckCircle size={20} className="text-blue-600"/>}
-          color="bg-blue-50"
-        />
-        <KPICard
           label="Paid" value={kpis?.paid ?? 0}
           icon={<Banknote size={20} className="text-green-600"/>}
           color="bg-green-50"
-        />
-        <KPICard
-          label="Carried Forward" value={kpis?.carried_forward ?? 0}
-          icon={<ClipboardList size={20} className="text-gray-500"/>}
-          color="bg-gray-100"
         />
         <KPICard
           label="Rejected" value={kpis?.rejected ?? 0}

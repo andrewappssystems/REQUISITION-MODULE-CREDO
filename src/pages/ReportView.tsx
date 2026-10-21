@@ -2,39 +2,65 @@ import { useState } from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { getPeriodReport } from '@/lib/api'
+import { useEstates } from '@/hooks/useEstates'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { Input, Label, FormField } from '@/components/ui/Input'
+import { Input, Label, Select, FormField } from '@/components/ui/Input'
 import { StatusBadge, PriorityBadge } from '@/components/ui/Badge'
 import { PageLoader } from '@/components/ui/Spinner'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
 import type { ReportEstate } from '@/types'
 
-function today() { return new Date().toISOString().slice(0, 10) }
+function localDate(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+}
+function today() { return localDate(new Date()) }
 function startOfMonth() {
-  const d = new Date(); d.setDate(1); return d.toISOString().slice(0, 10)
+  const d = new Date(); d.setDate(1); return localDate(d)
 }
 
 export function ReportView() {
   const [from, setFrom] = useState(startOfMonth())
   const [to,   setTo]   = useState(today())
+  const [estateId, setEstateId] = useState('')
   const [run,  setRun]  = useState(false)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const { data: estates } = useEstates()
+  const selectedEstate = (estates ?? []).find(estate => estate.id === estateId)
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['report', from, to],
     queryFn:  () => getPeriodReport(from, to),
     enabled:  run,
   })
 
-  const grandTotal    = (data ?? []).reduce((s, e) => s + e.estate_total, 0)
-  const totalRequests = (data ?? []).reduce((s, e) => s + Number(e.req_count), 0)
+  const reportData = estateId ? (data ?? []).filter(estate => estate.estate_id === estateId) : data ?? []
+  const grandTotal = reportData.reduce((sum, estate) => sum + Number(estate.estate_total), 0)
+  const totalRequests = reportData.reduce((sum, estate) => sum + Number(estate.req_count), 0)
 
-  function handleLoad() { setRun(true); refetch() }
+  function handleLoad() {
+    if (from > to) {
+      setActionError('The start date must be on or before the end date.')
+      return
+    }
+    setActionError('')
+    setRun(true)
+    void refetch()
+  }
 
   async function handlePDF() {
-    if (!data || data.length === 0) return
-    const { generateReportPDF } = await import('@/lib/pdf')
-    generateReportPDF(data, from, to, grandTotal, totalRequests)
+    if (!reportData.length) return
+    setPdfLoading(true)
+    setActionError('')
+    try {
+      const { generateReportPDF } = await import('@/lib/pdf')
+      await generateReportPDF(reportData, from, to, grandTotal, totalRequests, selectedEstate?.name)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not generate the PDF. Please try again.')
+    } finally {
+      setPdfLoading(false)
+    }
   }
 
   return (
@@ -44,10 +70,10 @@ export function ReportView() {
           <h1 className="text-2xl font-bold text-gray-900">Report View</h1>
           <p className="text-gray-500 text-sm mt-1">Requests grouped by estate for any period</p>
         </div>
-        {data && data.length > 0 && (
-          <Button variant="secondary" onClick={handlePDF}>
+        {reportData.length > 0 && (
+          <Button variant="secondary" onClick={handlePDF} disabled={pdfLoading}>
             <Download size={15}/>
-            Download PDF
+            {pdfLoading ? 'Preparing PDF…' : 'Download PDF'}
           </Button>
         )}
       </div>
@@ -63,6 +89,15 @@ export function ReportView() {
             <Label htmlFor="to">To</Label>
             <Input id="to" type="date" value={to} onChange={e => setTo(e.target.value)}/>
           </FormField>
+          <FormField>
+            <Label htmlFor="report-estate">Estate</Label>
+            <Select id="report-estate" value={estateId} onChange={e => setEstateId(e.target.value)}>
+              <option value="">All estates</option>
+              {(estates ?? []).map(estate => (
+                <option key={estate.id} value={estate.id}>{estate.name}</option>
+              ))}
+            </Select>
+          </FormField>
           <Button onClick={handleLoad} disabled={isLoading}>
             {isLoading
               ? <><RefreshCw size={15} className="animate-spin"/>Loading…</>
@@ -71,13 +106,13 @@ export function ReportView() {
           </Button>
         </div>
 
-        {run && !isLoading && data && (
+        {run && !isLoading && !error && (
           <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap gap-6 text-sm">
             <span><span className="font-semibold text-gray-900">{totalRequests}</span>
               <span className="text-gray-500 ml-1">requests</span></span>
             <span><span className="font-semibold text-gray-900">{fmtCurrency(grandTotal)}</span>
               <span className="text-gray-500 ml-1">total spend</span></span>
-            <span><span className="font-semibold text-gray-900">{data.length}</span>
+            <span><span className="font-semibold text-gray-900">{reportData.length}</span>
               <span className="text-gray-500 ml-1">estates</span></span>
             <span className="text-gray-500">
               {fmtDate(from + 'T00:00:00')} – {fmtDate(to + 'T00:00:00')}
@@ -86,16 +121,21 @@ export function ReportView() {
         )}
       </Card>
 
+      {(actionError || error) && (
+        <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {actionError || (error instanceof Error ? error.message : 'Could not load the report.')}
+        </div>
+      )}
       {isLoading && <PageLoader/>}
 
-      {run && !isLoading && data && data.length === 0 && (
+      {run && !isLoading && !error && reportData.length === 0 && (
         <div className="text-center py-16 text-gray-400">
-          No requests found for this period.
+          No pending requests found for this period{selectedEstate ? ` at ${selectedEstate.name}` : ''}.
         </div>
       )}
 
       {/* Estate groups */}
-      {(data ?? []).map((estate: ReportEstate) => (
+      {reportData.map((estate: ReportEstate) => (
         <div key={estate.estate_id} className="mb-6">
           {/* Estate heading */}
           <div className="bg-navy-600 text-white rounded-t-xl px-4 py-3 flex items-center justify-between">
@@ -169,7 +209,7 @@ export function ReportView() {
       ))}
 
       {/* Grand total */}
-      {run && !isLoading && data && data.length > 1 && (
+      {run && !isLoading && reportData.length > 0 && (
         <div className="bg-navy-600 text-white rounded-xl px-5 py-4 flex justify-between items-center mt-2">
           <span className="font-semibold text-sm uppercase tracking-wide">Grand Total</span>
           <span className="text-xl font-bold">{fmtCurrency(grandTotal)}</span>

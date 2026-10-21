@@ -25,9 +25,17 @@ create trigger trg_requisitions_updated_at
 
 -- ── Auto-create profile row when a new auth user signs up ────
 create or replace function handle_new_user()
-returns trigger language plpgsql security definer as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
 begin
-  insert into profiles (id, full_name, email, role)
+  if new.email is null then
+    raise exception 'Cannot create a user profile without an email address.';
+  end if;
+
+  insert into public.profiles (id, full_name, email, role)
   values (
     new.id,
     coalesce(new.raw_user_meta_data->>'full_name', 'New User'),

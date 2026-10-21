@@ -7,7 +7,7 @@ import { getWeekLabel, genReqCode } from './utils'
 import type {
   Requisition, RequisitionInput, Estate, Category,
   PaymentMethod, RevenueInput, RevenueEntry,
-  DashboardKPIs, ReportEstate, Profile, UserRole
+  DashboardKPIs, ReportEstate, Profile, UserRole, AppAuditEvent
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -131,7 +131,7 @@ export async function createRequisition(
     unit_cost:           input.unit_cost,
     vendor_cost:         input.vendor_cost,
     vendor_name:         input.vendor_name || null,
-    status:              input.status,
+    status:              'Pending',
     requested_by:        userId,
     requested_by_name:   userFullName,
     payment_method_id:   input.payment_method_id,
@@ -264,6 +264,16 @@ export async function getPeriodReport(
 export async function getProfiles(): Promise<Profile[]> {
   const { data, error } = await supabase
     .from('profiles').select('*').order('full_name')
+  if (error) throw error
+  return data ?? []
+}
+
+export async function getAppAuditEvents(): Promise<AppAuditEvent[]> {
+  const { data, error } = await supabase
+    .from('app_audit_log')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(500)
   if (error) throw error
   return data ?? []
 }

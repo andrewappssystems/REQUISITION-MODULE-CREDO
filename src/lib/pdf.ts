@@ -6,6 +6,7 @@
 //   "pdf-lib": "^1.17.1"
 // ============================================================
 
+import { PDFDocument, StandardFonts, rgb, type Color } from 'pdf-lib'
 import type { ReportEstate } from '@/types'
 import { fmtCurrency } from './utils'
 
@@ -18,30 +19,28 @@ const BLACK  = rgb(0.102, 0.102, 0.102)
 const GRAY   = rgb(0.6, 0.6, 0.6)
 const ALTROW = rgb(0.957, 0.961, 0.984)  // #F4F6FB
 
-function rgb(r: number, g: number, b: number) { return { r, g, b } }
-
 // Column definitions: [header, width in points]
 const COLS: [string, number][] = [
-  ['REQ ID',        68],
-  ['Category',      56],
-  ['Description',  112],
-  ['Reason',        88],
-  ['Priority',      36],
-  ['Qty',           24],
-  ['Unit Cost',     52],
-  ['Subtotal',      52],
-  ['Vendor Cost',   54],
-  ['Markup',        44],
-  ['Vendor',        68],
-  ['Status',        44],
-  ['Notes',        100],
-  ['Pmt Notes',    100],
+  ['REQ ID',        70],
+  ['Category',      65],
+  ['Description',  155],
+  ['Reason',       110],
+  ['Priority',      42],
+  ['Qty',           30],
+  ['Unit Cost',     73],
+  ['Subtotal',      73],
+  ['Vendor Cost',   73],
+  ['Markup',        55],
+  ['Vendor',        90],
+  ['Status',        48],
+  ['Notes',        125],
+  ['Pmt Notes',    125],
 ]
 
-const PAGE_W  = 841.89  // A4 landscape
-const PAGE_H  = 595.28
+const PAGE_W  = 1190.55 // A3 landscape
+const PAGE_H  = 841.89
 const MARGIN  = 28
-const COL_W   = PAGE_W - MARGIN * 2
+const COL_W   = COLS.reduce((total, [, width]) => total + width, 0)
 const HDR_H   = 30
 const SUBHDR  = 18
 const ROW_H   = 14
@@ -53,15 +52,16 @@ export async function generateReportPDF(
   from:          string,
   to:            string,
   grandTotal:    number,
-  totalRequests: number
+  totalRequests: number,
+  estateName?:   string
 ) {
-  // Dynamic import so pdf-lib is only loaded when generating a PDF
-  const { PDFDocument, StandardFonts, degrees } = await import('pdf-lib')
-
   const doc      = await PDFDocument.create()
   const fontR    = await doc.embedFont(StandardFonts.Helvetica)
   const fontB    = await doc.embedFont(StandardFonts.HelveticaBold)
   const fontI    = await doc.embedFont(StandardFonts.HelveticaOblique)
+  const logoResponse = await fetch('/credo-logo.png')
+  if (!logoResponse.ok) throw new Error('Could not load the Credo logo for the PDF.')
+  const logo = await doc.embedPng(await logoResponse.arrayBuffer())
 
   let page       = doc.addPage([PAGE_W, PAGE_H])
   let y          = PAGE_H - MARGIN
@@ -81,13 +81,13 @@ export async function generateReportPDF(
     if (y - needed < MARGIN + 20) newPage()
   }
 
-  function rect(x: number, yy: number, w: number, h: number, color: any) {
+  function rect(x: number, yy: number, w: number, h: number, color: Color) {
     page.drawRectangle({ x, y: yy - h, width: w, height: h, color })
   }
 
   function text(
     str: string, x: number, yy: number,
-    opts: { font?: any; size?: number; color?: any; maxWidth?: number } = {}
+    opts: { font?: any; size?: number; color?: Color; maxWidth?: number } = {}
   ) {
     const { font=fontR, size=8, color=BLACK, maxWidth } = opts
     let s = String(str ?? '')
@@ -102,13 +102,15 @@ export async function generateReportPDF(
   function drawPageHeader() {
     // Title bar
     rect(MARGIN, y, COL_W, HDR_H, NAVY)
+    page.drawImage(logo, { x: MARGIN + 3, y: y - 29, width: 28, height: 28 })
     text('CREDO MANAGEMENT — REQUISITION REPORT',
-      MARGIN + 8, y - 6, { font: fontB, size: 12, color: WHITE })
+      MARGIN + 37, y - 6, { font: fontB, size: 12, color: WHITE })
     y -= HDR_H
 
     // Subtitle
     rect(MARGIN, y, COL_W, SUBHDR, DNAVY)
-    const sub = `Period: ${periodLbl}   |   Requests: ${totalRequests}   |   Total spend: ${fmtCurrency(grandTotal)}`
+    const estateLabel = estateName ? `   |   Estate: ${estateName}` : ''
+    const sub = `Period: ${periodLbl}   |   Requests: ${totalRequests}   |   Total spend: ${fmtCurrency(grandTotal)}${estateLabel}`
     text(sub, MARGIN + 8, y - 4, { font: fontI, size: 8, color: WHITE })
     y -= SUBHDR + 4
 
@@ -188,7 +190,7 @@ export async function generateReportPDF(
   })
 
   // Grand total
-  if (data.length > 1) {
+  if (data.length > 0) {
     ensureSpace(HDR_H)
     rect(MARGIN, y, COL_W, HDR_H, NAVY)
     text('GRAND TOTAL', MARGIN + 8, y - 7, { font: fontB, size: 10, color: WHITE })
@@ -209,10 +211,13 @@ export async function generateReportPDF(
 
   // ── Download ──────────────────────────────────────────────────
   const bytes  = await doc.save()
-  const blob   = new Blob([bytes], { type: 'application/pdf' })
+  const buffer = new ArrayBuffer(bytes.byteLength)
+  new Uint8Array(buffer).set(bytes)
+  const blob   = new Blob([buffer], { type: 'application/pdf' })
   const url    = URL.createObjectURL(blob)
   const a      = document.createElement('a')
-  const fname  = `Requisition Report - ${periodLbl.replace(/[–—]/g, 'to')}.pdf`
+  const safeEstate = estateName ? ` - ${estateName.replace(/[<>:"/\\|?*]/g, '_')}` : ''
+  const fname  = `Requisition Report${safeEstate} - ${periodLbl.replace(/[–—]/g, 'to')}.pdf`
   a.href       = url
   a.download   = fname
   document.body.appendChild(a)

@@ -1,11 +1,13 @@
+import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, PlusCircle, Database, CalendarRange,
-  Building2, TrendingUp, Settings, Users, LogOut, FileText
+  Building2, TrendingUp, Settings, Users, LogOut, Moon, Sun, X, ClipboardList
 } from 'lucide-react'
 import { signOut } from '@/lib/api'
 import { useAuth, useIsManager, useIsStaffOrAbove } from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
+import { BrandLogo } from '@/components/ui/BrandLogo'
 
 const ROLE_LABELS: Record<string, string> = {
   field_officer: 'Field Officer',
@@ -30,16 +32,34 @@ const NAV: NavItem[] = [
   { to: '/estates',     label: 'Properties',     icon: <Building2 size={18}/>,    managerOnly: true },
   { to: '/settings',    label: 'Settings',       icon: <Settings size={18}/>,     managerOnly: true },
   { to: '/users',       label: 'Users',          icon: <Users size={18}/>,        managerOnly: true },
+  { to: '/activity',    label: 'Activity Log',   icon: <ClipboardList size={18}/>, managerOnly: true },
 ]
 
-export function Sidebar() {
+export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { profile } = useAuth()
   const isManager   = useIsManager()
   const isStaff     = useIsStaffOrAbove()
   const navigate    = useNavigate()
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem('credo-theme') === 'dark'
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode)
+    try {
+      localStorage.setItem('credo-theme', darkMode ? 'dark' : 'light')
+    } catch {
+      // Theme remains active for the current page if storage is unavailable.
+    }
+  }, [darkMode])
 
   async function handleSignOut() {
     await signOut()
+    onClose()
     navigate('/login')
   }
 
@@ -50,18 +70,24 @@ export function Sidebar() {
   })
 
   return (
-    <aside className="w-56 bg-navy-600 flex flex-col h-screen flex-shrink-0">
+    <>
+      {open && (
+        <button
+          aria-label="Close navigation menu"
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          onClick={onClose}
+        />
+      )}
+      <aside className={cn(
+        'fixed inset-y-0 left-0 z-50 flex h-screen w-64 flex-shrink-0 flex-col bg-navy-600 transition-transform duration-200 md:relative md:z-auto md:w-56 md:translate-x-0',
+        open ? 'translate-x-0' : '-translate-x-full'
+      )}>
       {/* Logo */}
-      <div className="px-5 py-5 border-b border-navy-700">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center">
-            <FileText size={16} className="text-navy-600"/>
-          </div>
-          <div>
-            <p className="text-white font-semibold text-sm leading-tight">Credo</p>
-            <p className="text-navy-300 text-xs">Requisitions</p>
-          </div>
-        </div>
+      <div className="flex items-center justify-between border-b border-navy-700 px-5 py-5">
+        <BrandLogo variant="sidebar"/>
+        <button className="rounded p-1 text-navy-200 hover:text-white md:hidden" onClick={onClose} aria-label="Close menu">
+          <X size={19}/>
+        </button>
       </div>
 
       {/* Nav */}
@@ -70,6 +96,7 @@ export function Sidebar() {
           <NavLink
             key={item.to}
             to={item.to}
+            onClick={onClose}
             className={({ isActive }) => cn(
               'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors',
               isActive
@@ -94,6 +121,14 @@ export function Sidebar() {
           </p>
         </div>
         <button
+          onClick={() => setDarkMode(value => !value)}
+          className="mb-3 flex w-full items-center gap-2 text-sm text-navy-200 transition-colors hover:text-white"
+          aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`}
+        >
+          {darkMode ? <Sun size={15}/> : <Moon size={15}/>}
+          {darkMode ? 'Light mode' : 'Dark mode'}
+        </button>
+        <button
           onClick={handleSignOut}
           className="flex items-center gap-2 text-navy-300 hover:text-white text-sm transition-colors w-full"
         >
@@ -101,6 +136,7 @@ export function Sidebar() {
           Sign out
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   )
 }

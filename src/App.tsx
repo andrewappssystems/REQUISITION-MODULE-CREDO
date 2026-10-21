@@ -1,16 +1,19 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { Layout } from '@/components/layout/Layout'
-import { Login }      from '@/pages/Login'
-import { Dashboard }  from '@/pages/Dashboard'
-import { NewRequest } from '@/pages/NewRequest'
-import { MasterLog }  from '@/pages/MasterLog'
-import { ReportView } from '@/pages/ReportView'
-import { Revenue }    from '@/pages/Revenue'
-import { Estates }    from '@/pages/Estates'
-import { Settings }   from '@/pages/Settings'
-import { Users }      from '@/pages/Users'
 import { useAuth, useIsStaffOrAbove, useIsManager } from '@/context/AuthContext'
 import { PageLoader }  from '@/components/ui/Spinner'
+
+const Login = lazy(() => import('@/pages/Login').then(module => ({ default: module.Login })))
+const Dashboard = lazy(() => import('@/pages/Dashboard').then(module => ({ default: module.Dashboard })))
+const NewRequest = lazy(() => import('@/pages/NewRequest').then(module => ({ default: module.NewRequest })))
+const MasterLog = lazy(() => import('@/pages/MasterLog').then(module => ({ default: module.MasterLog })))
+const ReportView = lazy(() => import('@/pages/ReportView').then(module => ({ default: module.ReportView })))
+const Revenue = lazy(() => import('@/pages/Revenue').then(module => ({ default: module.Revenue })))
+const Estates = lazy(() => import('@/pages/Estates').then(module => ({ default: module.Estates })))
+const Settings = lazy(() => import('@/pages/Settings').then(module => ({ default: module.Settings })))
+const Users = lazy(() => import('@/pages/Users').then(module => ({ default: module.Users })))
+const ActivityLog = lazy(() => import('@/pages/ActivityLog').then(module => ({ default: module.ActivityLog })))
 
 function ProtectedRoute({
   element,
@@ -34,29 +37,32 @@ function ProtectedRoute({
 
 export default function App() {
   return (
-    <Routes>
-      {/* Public */}
-      <Route path="/login" element={<Login/>}/>
+    <Suspense fallback={<PageLoader/>}>
+      <Routes>
+        {/* Public */}
+        <Route path="/login" element={<Login/>}/>
 
-      {/* Protected — all authenticated users */}
-      <Route element={<Layout/>}>
-        <Route index element={<Navigate to="/dashboard" replace/>}/>
-        <Route path="/dashboard"   element={<ProtectedRoute element={<Dashboard/>}/>}/>
-        <Route path="/new-request" element={<ProtectedRoute element={<NewRequest/>}/>}/>
+        {/* Protected — all authenticated users */}
+        <Route element={<Layout/>}>
+          <Route index element={<Navigate to="/dashboard" replace/>}/>
+          <Route path="/dashboard"   element={<ProtectedRoute element={<Dashboard/>}/>}/>
+          <Route path="/new-request" element={<ProtectedRoute element={<NewRequest/>}/>}/>
 
-        {/* Office staff + managers */}
-        <Route path="/log"    element={<ProtectedRoute element={<MasterLog/>}  requireStaff/>}/>
-        <Route path="/report" element={<ProtectedRoute element={<ReportView/>} requireStaff/>}/>
-        <Route path="/revenue"element={<ProtectedRoute element={<Revenue/>}    requireStaff/>}/>
+          {/* Office staff + managers */}
+          <Route path="/log"    element={<ProtectedRoute element={<MasterLog/>}  requireStaff/>}/>
+          <Route path="/report" element={<ProtectedRoute element={<ReportView/>} requireStaff/>}/>
+          <Route path="/revenue"element={<ProtectedRoute element={<Revenue/>}    requireStaff/>}/>
 
-        {/* Managers only */}
-        <Route path="/estates"  element={<ProtectedRoute element={<Estates/>}  requireManager/>}/>
-        <Route path="/settings" element={<ProtectedRoute element={<Settings/>} requireManager/>}/>
-        <Route path="/users"    element={<ProtectedRoute element={<Users/>}    requireManager/>}/>
-      </Route>
+          {/* Managers only */}
+          <Route path="/estates"  element={<ProtectedRoute element={<Estates/>}  requireManager/>}/>
+          <Route path="/settings" element={<ProtectedRoute element={<Settings/>} requireManager/>}/>
+          <Route path="/users"    element={<ProtectedRoute element={<Users/>}    requireManager/>}/>
+          <Route path="/activity" element={<ProtectedRoute element={<ActivityLog/>} requireManager/>}/>
+        </Route>
 
-      {/* Fallback */}
-      <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
-    </Routes>
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
+      </Routes>
+    </Suspense>
   )
 }

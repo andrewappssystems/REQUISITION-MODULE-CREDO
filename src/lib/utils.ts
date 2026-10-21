@@ -60,9 +60,7 @@ export function getWeekLabel(date: Date): string {
 // Status badge colour classes
 export const STATUS_CLASSES: Record<string, string> = {
   'Pending':        'bg-amber-50  text-amber-800  border-amber-200',
-  'Approved':       'bg-blue-50   text-blue-800   border-blue-200',
   'Paid':           'bg-green-50  text-green-800  border-green-200',
-  'Carried Forward':'bg-gray-100  text-gray-700   border-gray-200',
   'Rejected':       'bg-red-50    text-red-800    border-red-200',
 }
 

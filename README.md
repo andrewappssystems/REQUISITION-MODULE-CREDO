@@ -27,6 +27,8 @@ React + Supabase web application replacing the Google Sheets system.
    - `supabase/migrations/003_rls.sql`
    - `supabase/migrations/004_views.sql`
    - `supabase/migrations/005_profiles_default_role.sql`
+   - `supabase/migrations/006_fix_auth_profile_trigger.sql`
+   - `supabase/migrations/007_workflow_audit.sql`
 3. Then run the seed file:
    - `supabase/seed/001_seed.sql`
 
@@ -128,6 +130,9 @@ supabase/
   migrations/   001_schema  002_functions  003_rls  004_views
   seed/         001_seed (categories, payment methods, estates)
 ```
+
+The official CREDO logo is served from `public/credo-logo.png` and is used in
+the app navigation, sign-in page, and generated reports.
 
 ---
 

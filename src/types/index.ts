@@ -3,7 +3,7 @@
 // ============================================================
 
 export type UserRole = 'field_officer' | 'office_staff' | 'manager'
-export type ReqStatus = 'Pending' | 'Approved' | 'Paid' | 'Carried Forward' | 'Rejected'
+export type ReqStatus = 'Pending' | 'Paid' | 'Rejected'
 export type ReqPriority = 'High' | 'Medium' | 'Low'
 export type PropertyType = 'Residential' | 'Commercial' | 'Industrial' | 'Mixed Use'
 
@@ -100,6 +100,18 @@ export interface AuditLog {
   created_at: string
 }
 
+export interface AppAuditEvent {
+  id: number
+  actor_id: string | null
+  actor_name: string
+  action: 'INSERT' | 'UPDATE' | 'DELETE'
+  entity_table: string
+  entity_id: string | null
+  old_data: Record<string, unknown> | null
+  new_data: Record<string, unknown> | null
+  created_at: string
+}
+
 // ── Form input types ─────────────────────────────────────────
 
 export interface RequisitionInput {
@@ -113,7 +125,6 @@ export interface RequisitionInput {
   unit_cost: number
   vendor_cost: number
   vendor_name: string
-  status: ReqStatus
   requested_by_name: string
   payment_method_id: number | null
   payment_method_name: string
@@ -134,9 +145,7 @@ export interface RevenueInput {
 export interface DashboardKPIs {
   total: number
   pending: number
-  approved: number
   paid: number
-  carried_forward: number
   rejected: number
   total_spend: number
   active_estates: number

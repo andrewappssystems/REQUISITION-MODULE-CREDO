@@ -131,7 +131,7 @@ export function Settings() {
           <CardHeader><CardTitle>Statuses</CardTitle></CardHeader>
           <CardBody>
             <div className="space-y-1">
-              {['Pending','Approved','Paid','Carried Forward','Rejected'].map(s => (
+              {['Pending','Paid','Rejected'].map(s => (
                 <div key={s} className="flex items-center py-1.5 px-2">
                   <span className="text-sm text-gray-900">{s}</span>
                 </div>

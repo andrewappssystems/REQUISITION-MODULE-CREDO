@@ -48,7 +48,7 @@ Deno.serve(async (request) => {
 
   const { data: profile, error: profileError } = await admin
     .from('profiles')
-    .select('role, active')
+    .select('role, active, full_name')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -101,6 +101,21 @@ Deno.serve(async (request) => {
     console.error('Invitation sent but profile setup failed:', updateError.message)
     return respond(request, {
       error: 'The invitation was sent, but setting up the user profile failed. Check the Users list before retrying.',
+    }, 500)
+  }
+
+  const { error: auditError } = await admin.from('app_audit_log').insert({
+    actor_id: user.id,
+    actor_name: profile.full_name,
+    action: 'INSERT',
+    entity_table: 'profiles',
+    entity_id: data.user.id,
+    new_data: { id: data.user.id, full_name: fullName, email, role },
+  })
+  if (auditError) {
+    console.error('Invitation sent but invite audit entry failed:', auditError.message)
+    return respond(request, {
+      error: 'The invitation was sent and the profile was created, but recording the activity failed. Check the Activity Log.',
     }, 500)
   }
 

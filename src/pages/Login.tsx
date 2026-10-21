@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileText } from 'lucide-react'
 import { signIn } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
 import { Input, Label, FormField } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
+import { BrandLogo } from '@/components/ui/BrandLogo'
 
 export function Login() {
   const navigate  = useNavigate()
@@ -32,11 +32,8 @@ export function Login() {
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="flex flex-col items-center mb-8">
-          <div className="w-14 h-14 bg-navy-600 rounded-2xl flex items-center justify-center mb-4 shadow-lg">
-            <FileText size={28} className="text-white"/>
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900">Credo</h1>
-          <p className="text-gray-500 text-sm mt-1">Requisition System</p>
+          <BrandLogo variant="login"/>
+          <p className="text-gray-500 text-sm mt-2">Requisition System</p>
         </div>
 
         {/* Form */}
