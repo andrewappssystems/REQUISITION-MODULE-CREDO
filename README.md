@@ -26,6 +26,7 @@ React + Supabase web application replacing the Google Sheets system.
    - `supabase/migrations/002_functions.sql`
    - `supabase/migrations/003_rls.sql`
    - `supabase/migrations/004_views.sql`
+   - `supabase/migrations/005_profiles_default_role.sql`
 3. Then run the seed file:
    - `supabase/seed/001_seed.sql`
 
@@ -140,9 +141,22 @@ Either:
 
 ## Inviting team members
 
-1. Supabase Dashboard → Authentication → Users → **Invite user**
-2. They receive an email, set a password, and their profile row is created automatically
-3. Default role is `field_officer` — update in the app under Users, or via SQL:
+1. Set up the Supabase CLI and link the project:
+   ```bash
+   supabase login
+   supabase link --project-ref your-project-ref
+   ```
+2. Configure the Edge Function secret and deploy the invite function:
+   ```bash
+   supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+   supabase functions deploy invite-user
+   ```
+   Find the service role key in **Supabase Dashboard → Project Settings → API**.
+   Never add this key to the frontend `.env` or Vercel environment variables.
+3. An active manager can then invite users from **Users** in the app. They receive
+   an email link to set a password, and their profile is created with the selected role.
+4. For the first manager, invite the user from Supabase Dashboard → **Authentication → Users**,
+   then set their role in SQL Editor:
    ```sql
-   update profiles set role = 'office_staff' where email = 'hellena@credomgt.com';
+   update profiles set role = 'manager' where email = 'andrew@credomgt.com';
    ```

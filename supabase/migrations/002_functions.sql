@@ -32,7 +32,7 @@ begin
     new.id,
     coalesce(new.raw_user_meta_data->>'full_name', 'New User'),
     new.email,
-    coalesce((new.raw_user_meta_data->>'role')::user_role, 'field_officer')
+    'field_officer'
   );
   return new;
 end;

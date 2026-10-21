@@ -7,7 +7,7 @@ import { getWeekLabel, genReqCode } from './utils'
 import type {
   Requisition, RequisitionInput, Estate, Category,
   PaymentMethod, RevenueInput, RevenueEntry,
-  DashboardKPIs, ReportEstate, Profile
+  DashboardKPIs, ReportEstate, Profile, UserRole
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -266,6 +266,22 @@ export async function getProfiles(): Promise<Profile[]> {
     .from('profiles').select('*').order('full_name')
   if (error) throw error
   return data ?? []
+}
+
+export async function inviteUser(payload: {
+  fullName: string
+  email: string
+  role: UserRole
+}): Promise<void> {
+  const { error } = await supabase.functions.invoke('invite-user', { body: payload })
+  if (error) {
+    const response = error.context
+    if (response instanceof Response) {
+      const body = await response.clone().json().catch(() => null) as { error?: string } | null
+      if (body?.error) throw new Error(body.error)
+    }
+    throw error
+  }
 }
 
 export async function updateProfile(
