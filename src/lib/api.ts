@@ -251,12 +251,77 @@ export async function getPeriodReport(
   from: string,
   to: string
 ): Promise<ReportEstate[]> {
-  const { data, error } = await supabase.rpc('get_period_report', {
-    p_from: from,
-    p_to:   to,
-  })
-  if (error) throw error
-  return data ?? []
+  const fromDate = new Date(`${from}T00:00:00`)
+  const toExclusive = new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000)
+  const fromTimestamp = fromDate.toISOString()
+  const toExclusiveTimestamp = toExclusive.toISOString()
+
+  const [requestsResult, revenueResult] = await Promise.all([
+    supabase
+      .from('requisitions')
+      .select(`
+        id, req_code, category_name, description, reason, priority,
+        quantity, unit_cost, subtotal, vendor_cost, markup, vendor_name,
+        status, notes, payment_notes, submitted_at,
+        estate_id, estates!inner(id, name)
+      `)
+      .eq('deleted', false)
+      .eq('status', 'Pending')
+      .gte('submitted_at', fromTimestamp)
+      .lt('submitted_at', toExclusiveTimestamp)
+      .order('submitted_at'),
+    supabase
+      .from('revenue_entries')
+      .select('estate_id, amount')
+      .lte('period_from', to)
+      .gte('period_to', from),
+  ])
+
+  if (requestsResult.error) throw requestsResult.error
+  if (revenueResult.error) throw revenueResult.error
+
+  const grouped = new Map<string, ReportEstate>()
+  for (const row of requestsResult.data ?? []) {
+    const estate = row.estates as unknown as { id: string; name: string }
+    let group = grouped.get(row.estate_id)
+    if (!group) {
+      group = {
+        estate_id: estate.id,
+        estate_name: estate.name,
+        rent_collected: 0,
+        req_count: 0,
+        estate_total: 0,
+        requests: [],
+      }
+      grouped.set(row.estate_id, group)
+    }
+
+    group.requests.push({
+      ...row,
+      estate_name: estate.name,
+      week_label: null,
+      category_id: null,
+      requested_by: null,
+      requested_by_name: null,
+      approved_by: null,
+      approved_by_name: null,
+      approved_at: null,
+      payment_method_id: null,
+      payment_method_name: null,
+      paid_at: null,
+      deleted: false,
+      updated_at: row.submitted_at,
+    })
+    group.req_count += 1
+    group.estate_total += Number(row.subtotal)
+  }
+
+  for (const entry of revenueResult.data ?? []) {
+    const group = grouped.get(entry.estate_id)
+    if (group) group.rent_collected += Number(entry.amount)
+  }
+
+  return [...grouped.values()]
 }
 
 // ── Profiles (admin) ──────────────────────────────────────────
@@ -289,6 +354,11 @@ export async function inviteUser(payload: {
     if (response instanceof Response) {
       const body = await response.clone().json().catch(() => null) as { error?: string } | null
       if (body?.error) throw new Error(body.error)
+    }
+    if (error.name === 'FunctionsFetchError') {
+      throw new Error(
+        'Could not reach the invite-user Edge Function. Deploy it to this Supabase project with: supabase functions deploy invite-user --project-ref YOUR_PROJECT_REF'
+      )
     }
     throw error
   }

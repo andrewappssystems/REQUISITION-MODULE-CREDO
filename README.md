@@ -154,10 +154,12 @@ Either:
 2. Configure the Edge Function secret and deploy the invite function:
    ```bash
    supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-   supabase functions deploy invite-user
+   supabase functions deploy invite-user --project-ref your-project-ref
    ```
    Find the service role key in **Supabase Dashboard → Project Settings → API**.
    Never add this key to the frontend `.env` or Vercel environment variables.
+   If the Users page says it cannot reach the Edge Function, confirm this deploy
+   completed successfully for the same project used by `VITE_SUPABASE_URL`.
 3. An active manager can then invite users from **Users** in the app. They receive
    an email link to set a password, and their profile is created with the selected role.
 4. For the first manager, invite the user from Supabase Dashboard → **Authentication → Users**,

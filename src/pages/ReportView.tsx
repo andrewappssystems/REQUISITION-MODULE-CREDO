@@ -19,6 +19,15 @@ function startOfMonth() {
   const d = new Date(); d.setDate(1); return localDate(d)
 }
 
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = error.message
+    if (typeof message === 'string') return message
+  }
+  return 'Could not load the report. Check your connection and try again.'
+}
+
 export function ReportView() {
   const [from, setFrom] = useState(startOfMonth())
   const [to,   setTo]   = useState(today())
@@ -123,7 +132,7 @@ export function ReportView() {
 
       {(actionError || error) && (
         <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {actionError || (error instanceof Error ? error.message : 'Could not load the report.')}
+          {actionError || getErrorMessage(error)}
         </div>
       )}
       {isLoading && <PageLoader/>}

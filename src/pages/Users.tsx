@@ -36,9 +36,11 @@ export function Users() {
       setInviteSent(true)
       await qc.invalidateQueries({ queryKey: ['profiles'] })
     },
-    onError: (error: Error) => {
+    onError: (error: unknown) => {
       setInviteSent(false)
-      setInviteError(error.message)
+      setInviteError(
+        error instanceof Error ? error.message : 'Could not send the invitation. Check your connection and try again.'
+      )
     },
   })
 
