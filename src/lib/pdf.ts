@@ -1,0 +1,228 @@
+// ============================================================
+// PDF generation — runs entirely in the browser
+// Uses pdf-lib to build structured PDFs without any server call
+// ============================================================
+// NOTE: Add pdf-lib to package.json dependencies:
+//   "pdf-lib": "^1.17.1"
+// ============================================================
+
+import type { ReportEstate } from '@/types'
+import { fmtCurrency } from './utils'
+
+// Colour palette (matches navy theme)
+const NAVY   = rgb(0.106, 0.227, 0.420)  // #1B3A6B
+const DNAVY  = rgb(0.071, 0.161, 0.322)  // #122952
+const LNAVY  = rgb(0.910, 0.933, 0.969)  // #E8EEF7
+const WHITE  = rgb(1, 1, 1)
+const BLACK  = rgb(0.102, 0.102, 0.102)
+const GRAY   = rgb(0.6, 0.6, 0.6)
+const ALTROW = rgb(0.957, 0.961, 0.984)  // #F4F6FB
+
+function rgb(r: number, g: number, b: number) { return { r, g, b } }
+
+// Column definitions: [header, width in points]
+const COLS: [string, number][] = [
+  ['REQ ID',        68],
+  ['Category',      56],
+  ['Description',  112],
+  ['Reason',        88],
+  ['Priority',      36],
+  ['Qty',           24],
+  ['Unit Cost',     52],
+  ['Subtotal',      52],
+  ['Vendor Cost',   54],
+  ['Markup',        44],
+  ['Vendor',        68],
+  ['Status',        44],
+  ['Notes',        100],
+  ['Pmt Notes',    100],
+]
+
+const PAGE_W  = 841.89  // A4 landscape
+const PAGE_H  = 595.28
+const MARGIN  = 28
+const COL_W   = PAGE_W - MARGIN * 2
+const HDR_H   = 30
+const SUBHDR  = 18
+const ROW_H   = 14
+const SUB_H   = 16
+const ESTATE_H= 18
+
+export async function generateReportPDF(
+  data:          ReportEstate[],
+  from:          string,
+  to:            string,
+  grandTotal:    number,
+  totalRequests: number
+) {
+  // Dynamic import so pdf-lib is only loaded when generating a PDF
+  const { PDFDocument, StandardFonts, degrees } = await import('pdf-lib')
+
+  const doc      = await PDFDocument.create()
+  const fontR    = await doc.embedFont(StandardFonts.Helvetica)
+  const fontB    = await doc.embedFont(StandardFonts.HelveticaBold)
+  const fontI    = await doc.embedFont(StandardFonts.HelveticaOblique)
+
+  let page       = doc.addPage([PAGE_W, PAGE_H])
+  let y          = PAGE_H - MARGIN
+
+  const fromLabel= formatDate(from)
+  const toLabel  = formatDate(to)
+  const periodLbl= from === to ? fromLabel : `${fromLabel} – ${toLabel}`
+
+  // ── Helpers ──────────────────────────────────────────────────
+  function newPage() {
+    page = doc.addPage([PAGE_W, PAGE_H])
+    y    = PAGE_H - MARGIN
+    drawPageHeader()
+  }
+
+  function ensureSpace(needed: number) {
+    if (y - needed < MARGIN + 20) newPage()
+  }
+
+  function rect(x: number, yy: number, w: number, h: number, color: any) {
+    page.drawRectangle({ x, y: yy - h, width: w, height: h, color })
+  }
+
+  function text(
+    str: string, x: number, yy: number,
+    opts: { font?: any; size?: number; color?: any; maxWidth?: number } = {}
+  ) {
+    const { font=fontR, size=8, color=BLACK, maxWidth } = opts
+    let s = String(str ?? '')
+    if (maxWidth) {
+      while (s.length > 0 && font.widthOfTextAtSize(s, size) > maxWidth) {
+        s = s.slice(0, -1)
+      }
+    }
+    page.drawText(s, { x, y: yy - size, font, size, color })
+  }
+
+  function drawPageHeader() {
+    // Title bar
+    rect(MARGIN, y, COL_W, HDR_H, NAVY)
+    text('CREDO MANAGEMENT — REQUISITION REPORT',
+      MARGIN + 8, y - 6, { font: fontB, size: 12, color: WHITE })
+    y -= HDR_H
+
+    // Subtitle
+    rect(MARGIN, y, COL_W, SUBHDR, DNAVY)
+    const sub = `Period: ${periodLbl}   |   Requests: ${totalRequests}   |   Total spend: ${fmtCurrency(grandTotal)}`
+    text(sub, MARGIN + 8, y - 4, { font: fontI, size: 8, color: WHITE })
+    y -= SUBHDR + 4
+
+    // Column headers
+    rect(MARGIN, y, COL_W, SUBHDR, NAVY)
+    let cx = MARGIN + 3
+    COLS.forEach(([h, w]) => {
+      text(h, cx, y - 4, { font: fontB, size: 7, color: WHITE, maxWidth: w - 4 })
+      cx += w
+    })
+    y -= SUBHDR
+  }
+
+  // ── Draw page 1 header ────────────────────────────────────────
+  drawPageHeader()
+
+  // ── Draw data ─────────────────────────────────────────────────
+  data.forEach((estate, ei) => {
+    ensureSpace(ESTATE_H + ROW_H * 2)
+
+    // Rent collected line
+    if (estate.rent_collected > 0) {
+      rect(MARGIN, y, COL_W, 13, DNAVY)
+      text(
+        `  Rent Collected: ${fmtCurrency(estate.rent_collected)}`,
+        MARGIN + 4, y - 2.5, { font: fontI, size: 7.5, color: WHITE }
+      )
+      y -= 13
+    }
+
+    // Estate heading
+    rect(MARGIN, y, COL_W, ESTATE_H, NAVY)
+    text(
+      `  ${estate.estate_name}   (${estate.req_count} request${Number(estate.req_count) !== 1 ? 's' : ''})`,
+      MARGIN + 4, y - 4, { font: fontB, size: 9, color: WHITE }
+    )
+    y -= ESTATE_H
+
+    // Request rows
+    estate.requests.forEach((r, ri) => {
+      ensureSpace(ROW_H + 2)
+      const bg = ri % 2 === 0 ? WHITE : ALTROW
+      rect(MARGIN, y, COL_W, ROW_H, bg)
+
+      const cells = [
+        r.req_code, r.category_name ?? '', r.description, r.reason ?? '',
+        r.priority, String(r.quantity),
+        Number(r.unit_cost).toLocaleString(),
+        Number(r.subtotal).toLocaleString(),
+        Number(r.vendor_cost).toLocaleString(),
+        Number(r.markup).toLocaleString(),
+        r.vendor_name ?? '', r.status,
+        r.notes ?? '', r.payment_notes ?? ''
+      ]
+      let cx = MARGIN + 3
+      cells.forEach((val, ci) => {
+        const w = COLS[ci][1]
+        text(String(val), cx, y - 3, { size: 7.5, maxWidth: w - 4 })
+        cx += w
+      })
+      y -= ROW_H
+    })
+
+    // Subtotal row
+    ensureSpace(SUB_H)
+    rect(MARGIN, y, COL_W, SUB_H, LNAVY)
+    let cx = MARGIN + 3
+    COLS.forEach(([_, w], ci) => {
+      if (ci === 6) {
+        text('Subtotal:', cx, y - 4, { font: fontB, size: 8, color: DNAVY, maxWidth: w - 4 })
+      } else if (ci === 7) {
+        text(fmtCurrency(estate.estate_total), cx, y - 4, { font: fontB, size: 8, color: DNAVY, maxWidth: w - 4 })
+      }
+      cx += w
+    })
+    y -= SUB_H + 4  // spacer
+  })
+
+  // Grand total
+  if (data.length > 1) {
+    ensureSpace(HDR_H)
+    rect(MARGIN, y, COL_W, HDR_H, NAVY)
+    text('GRAND TOTAL', MARGIN + 8, y - 7, { font: fontB, size: 10, color: WHITE })
+    text(fmtCurrency(grandTotal), MARGIN + COL_W - 180, y - 7,
+      { font: fontB, size: 10, color: WHITE })
+    y -= HDR_H
+  }
+
+  // ── Page numbers ──────────────────────────────────────────────
+  const pages = doc.getPages()
+  pages.forEach((p, i) => {
+    p.drawText(`Page ${i + 1} of ${pages.length}`, {
+      x: PAGE_W - MARGIN - 60,
+      y: MARGIN - 10,
+      font: fontR, size: 7, color: GRAY
+    })
+  })
+
+  // ── Download ──────────────────────────────────────────────────
+  const bytes  = await doc.save()
+  const blob   = new Blob([bytes], { type: 'application/pdf' })
+  const url    = URL.createObjectURL(blob)
+  const a      = document.createElement('a')
+  const fname  = `Requisition Report - ${periodLbl.replace(/[–—]/g, 'to')}.pdf`
+  a.href       = url
+  a.download   = fname
+  document.body.appendChild(a)
+  a.click()
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove() }, 5000)
+}
+
+function formatDate(d: string): string {
+  if (!d) return ''
+  return new Date(d + 'T12:00:00').toLocaleDateString('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric'
+  })
+}

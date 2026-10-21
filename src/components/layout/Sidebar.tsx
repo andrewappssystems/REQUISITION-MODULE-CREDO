@@ -1,0 +1,106 @@
+import { NavLink, useNavigate } from 'react-router-dom'
+import {
+  LayoutDashboard, PlusCircle, Database, CalendarRange,
+  Building2, TrendingUp, Settings, Users, LogOut, FileText
+} from 'lucide-react'
+import { signOut } from '@/lib/api'
+import { useAuth, useIsManager, useIsStaffOrAbove } from '@/context/AuthContext'
+import { cn } from '@/lib/utils'
+
+const ROLE_LABELS: Record<string, string> = {
+  field_officer: 'Field Officer',
+  office_staff:  'Office Staff',
+  manager:       'Manager',
+}
+
+interface NavItem {
+  to:    string
+  label: string
+  icon:  React.ReactNode
+  staffOnly?:   boolean
+  managerOnly?: boolean
+}
+
+const NAV: NavItem[] = [
+  { to: '/dashboard',   label: 'Dashboard',     icon: <LayoutDashboard size={18}/> },
+  { to: '/new-request', label: 'New Request',    icon: <PlusCircle size={18}/> },
+  { to: '/log',         label: 'Master Log',     icon: <Database size={18}/>,     staffOnly: true },
+  { to: '/report',      label: 'Report View',    icon: <CalendarRange size={18}/>, staffOnly: true },
+  { to: '/revenue',     label: 'Rent Collected', icon: <TrendingUp size={18}/>,   staffOnly: true },
+  { to: '/estates',     label: 'Properties',     icon: <Building2 size={18}/>,    managerOnly: true },
+  { to: '/settings',    label: 'Settings',       icon: <Settings size={18}/>,     managerOnly: true },
+  { to: '/users',       label: 'Users',          icon: <Users size={18}/>,        managerOnly: true },
+]
+
+export function Sidebar() {
+  const { profile } = useAuth()
+  const isManager   = useIsManager()
+  const isStaff     = useIsStaffOrAbove()
+  const navigate    = useNavigate()
+
+  async function handleSignOut() {
+    await signOut()
+    navigate('/login')
+  }
+
+  const visibleNav = NAV.filter(item => {
+    if (item.managerOnly) return isManager
+    if (item.staffOnly)   return isStaff
+    return true
+  })
+
+  return (
+    <aside className="w-56 bg-navy-600 flex flex-col h-screen flex-shrink-0">
+      {/* Logo */}
+      <div className="px-5 py-5 border-b border-navy-700">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center">
+            <FileText size={16} className="text-navy-600"/>
+          </div>
+          <div>
+            <p className="text-white font-semibold text-sm leading-tight">Credo</p>
+            <p className="text-navy-300 text-xs">Requisitions</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Nav */}
+      <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
+        {visibleNav.map(item => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            className={({ isActive }) => cn(
+              'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors',
+              isActive
+                ? 'bg-white/10 text-white font-medium'
+                : 'text-navy-200 hover:bg-white/5 hover:text-white'
+            )}
+          >
+            {item.icon}
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+
+      {/* User + sign out */}
+      <div className="px-4 py-4 border-t border-navy-700">
+        <div className="mb-3">
+          <p className="text-white text-sm font-medium truncate">
+            {profile?.full_name ?? '—'}
+          </p>
+          <p className="text-navy-300 text-xs">
+            {ROLE_LABELS[profile?.role ?? ''] ?? profile?.role}
+          </p>
+        </div>
+        <button
+          onClick={handleSignOut}
+          className="flex items-center gap-2 text-navy-300 hover:text-white text-sm transition-colors w-full"
+        >
+          <LogOut size={15}/>
+          Sign out
+        </button>
+      </div>
+    </aside>
+  )
+}
