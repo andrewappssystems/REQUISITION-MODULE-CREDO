@@ -7,17 +7,24 @@ interface AuthState {
   profile:   Profile | null
   loading:   boolean
   signedIn:  boolean
+  refreshProfile: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthState>({
   profile:  null,
   loading:  true,
   signedIn: false,
+  refreshProfile: async () => {},
 })
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
+
+  async function refreshProfile() {
+    const currentProfile = await getCurrentProfile()
+    setProfile(currentProfile)
+  }
 
   useEffect(() => {
     // Load session on mount
@@ -41,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ profile, loading, signedIn: !!profile }}>
+    <AuthContext.Provider value={{ profile, loading, signedIn: !!profile?.active, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   )
@@ -60,4 +67,9 @@ export function useIsManager() {
 export function useIsStaffOrAbove() {
   const { profile } = useAuth()
   return profile?.role === 'office_staff' || profile?.role === 'manager'
+}
+
+export function useIsFinance() {
+  const { profile } = useAuth()
+  return profile?.role === 'finance'
 }

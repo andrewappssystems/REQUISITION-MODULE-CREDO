@@ -41,11 +41,12 @@ const PAGE_W  = 1190.55 // A3 landscape
 const PAGE_H  = 841.89
 const MARGIN  = 28
 const COL_W   = COLS.reduce((total, [, width]) => total + width, 0)
-const HDR_H   = 30
-const SUBHDR  = 18
-const ROW_H   = 14
-const SUB_H   = 16
-const ESTATE_H= 18
+const HDR_H   = 58
+const SUBHDR  = 25
+const COLHDR  = 24
+const ROW_H   = 23
+const SUB_H   = 23
+const ESTATE_H= 25
 
 export async function generateReportPDF(
   data:          ReportEstate[],
@@ -102,26 +103,27 @@ export async function generateReportPDF(
   function drawPageHeader() {
     // Title bar
     rect(MARGIN, y, COL_W, HDR_H, NAVY)
-    page.drawImage(logo, { x: MARGIN + 3, y: y - 29, width: 28, height: 28 })
+    page.drawImage(logo, { x: MARGIN + 5, y: y - 53, width: 50, height: 50 })
     text('CREDO MANAGEMENT — REQUISITION REPORT',
-      MARGIN + 37, y - 6, { font: fontB, size: 12, color: WHITE })
+      MARGIN + 67, y - 13, { font: fontB, size: 16, color: WHITE })
+    text('PROPERTY MAINTENANCE & EXPENDITURE',
+      MARGIN + 67, y - 34, { font: fontR, size: 8, color: LNAVY })
     y -= HDR_H
 
     // Subtitle
     rect(MARGIN, y, COL_W, SUBHDR, DNAVY)
     const estateLabel = estateName ? `   |   Estate: ${estateName}` : ''
-    const sub = `Period: ${periodLbl}   |   Requests: ${totalRequests}   |   Total spend: ${fmtCurrency(grandTotal)}${estateLabel}`
-    text(sub, MARGIN + 8, y - 4, { font: fontI, size: 8, color: WHITE })
-    y -= SUBHDR + 4
+    const sub = `REPORT PERIOD  ${periodLbl}       |       PENDING REQUESTS  ${totalRequests}       |       TOTAL VALUE  ${fmtCurrency(grandTotal)}${estateLabel}`
+    text(sub, MARGIN + 10, y - 7, { font: fontB, size: 8, color: WHITE })
+    y -= SUBHDR + 8
 
-    // Column headers
-    rect(MARGIN, y, COL_W, SUBHDR, NAVY)
+    rect(MARGIN, y, COL_W, COLHDR, NAVY)
     let cx = MARGIN + 3
     COLS.forEach(([h, w]) => {
-      text(h, cx, y - 4, { font: fontB, size: 7, color: WHITE, maxWidth: w - 4 })
+      text(h, cx, y - 7, { font: fontB, size: 7.5, color: WHITE, maxWidth: w - 4 })
       cx += w
     })
-    y -= SUBHDR
+    y -= COLHDR
   }
 
   // ── Draw page 1 header ────────────────────────────────────────
@@ -133,19 +135,19 @@ export async function generateReportPDF(
 
     // Rent collected line
     if (estate.rent_collected > 0) {
-      rect(MARGIN, y, COL_W, 13, DNAVY)
+      rect(MARGIN, y, COL_W, 19, DNAVY)
       text(
         `  Rent Collected: ${fmtCurrency(estate.rent_collected)}`,
-        MARGIN + 4, y - 2.5, { font: fontI, size: 7.5, color: WHITE }
+        MARGIN + 8, y - 5, { font: fontI, size: 8, color: WHITE }
       )
-      y -= 13
+      y -= 19
     }
 
     // Estate heading
     rect(MARGIN, y, COL_W, ESTATE_H, NAVY)
     text(
       `  ${estate.estate_name}   (${estate.req_count} request${Number(estate.req_count) !== 1 ? 's' : ''})`,
-      MARGIN + 4, y - 4, { font: fontB, size: 9, color: WHITE }
+      MARGIN + 8, y - 7, { font: fontB, size: 10, color: WHITE }
     )
     y -= ESTATE_H
 
@@ -154,6 +156,12 @@ export async function generateReportPDF(
       ensureSpace(ROW_H + 2)
       const bg = ri % 2 === 0 ? WHITE : ALTROW
       rect(MARGIN, y, COL_W, ROW_H, bg)
+      page.drawLine({
+        start: { x: MARGIN, y: y - ROW_H },
+        end: { x: MARGIN + COL_W, y: y - ROW_H },
+        thickness: 0.35,
+        color: LNAVY,
+      })
 
       const cells = [
         r.req_code, r.category_name ?? '', r.description, r.reason ?? '',
@@ -168,7 +176,7 @@ export async function generateReportPDF(
       let cx = MARGIN + 3
       cells.forEach((val, ci) => {
         const w = COLS[ci][1]
-        text(String(val), cx, y - 3, { size: 7.5, maxWidth: w - 4 })
+        text(String(val), cx + 1, y - 7, { size: 8, maxWidth: w - 6 })
         cx += w
       })
       y -= ROW_H
@@ -180,9 +188,9 @@ export async function generateReportPDF(
     let cx = MARGIN + 3
     COLS.forEach(([_, w], ci) => {
       if (ci === 6) {
-        text('Subtotal:', cx, y - 4, { font: fontB, size: 8, color: DNAVY, maxWidth: w - 4 })
+        text('Subtotal:', cx, y - 7, { font: fontB, size: 8.5, color: DNAVY, maxWidth: w - 4 })
       } else if (ci === 7) {
-        text(fmtCurrency(estate.estate_total), cx, y - 4, { font: fontB, size: 8, color: DNAVY, maxWidth: w - 4 })
+        text(fmtCurrency(estate.estate_total), cx, y - 7, { font: fontB, size: 8.5, color: DNAVY, maxWidth: w - 4 })
       }
       cx += w
     })
@@ -191,21 +199,21 @@ export async function generateReportPDF(
 
   // Grand total
   if (data.length > 0) {
-    ensureSpace(HDR_H)
-    rect(MARGIN, y, COL_W, HDR_H, NAVY)
-    text('GRAND TOTAL', MARGIN + 8, y - 7, { font: fontB, size: 10, color: WHITE })
-    text(fmtCurrency(grandTotal), MARGIN + COL_W - 180, y - 7,
-      { font: fontB, size: 10, color: WHITE })
-    y -= HDR_H
+    ensureSpace(38)
+    rect(MARGIN, y, COL_W, 38, NAVY)
+    text('GRAND TOTAL', MARGIN + 12, y - 11, { font: fontB, size: 12, color: WHITE })
+    text(fmtCurrency(grandTotal), MARGIN + COL_W - 210, y - 11,
+      { font: fontB, size: 12, color: WHITE })
+    y -= 38
   }
 
   // ── Page numbers ──────────────────────────────────────────────
   const pages = doc.getPages()
   pages.forEach((p, i) => {
     p.drawText(`Page ${i + 1} of ${pages.length}`, {
-      x: PAGE_W - MARGIN - 60,
-      y: MARGIN - 10,
-      font: fontR, size: 7, color: GRAY
+      x: PAGE_W - MARGIN - 76,
+      y: MARGIN - 14,
+      font: fontR, size: 8, color: GRAY
     })
   })
 

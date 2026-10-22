@@ -5,7 +5,7 @@ import {
   Building2, TrendingUp, Settings, Users, LogOut, Moon, Sun, X, ClipboardList
 } from 'lucide-react'
 import { signOut } from '@/lib/api'
-import { useAuth, useIsManager, useIsStaffOrAbove } from '@/context/AuthContext'
+import { useAuth, useIsFinance, useIsManager, useIsStaffOrAbove } from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
 import { BrandLogo } from '@/components/ui/BrandLogo'
 
@@ -13,6 +13,7 @@ const ROLE_LABELS: Record<string, string> = {
   field_officer: 'Field Officer',
   office_staff:  'Office Staff',
   manager:       'Manager',
+  finance:       'Finance',
 }
 
 interface NavItem {
@@ -39,6 +40,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const { profile } = useAuth()
   const isManager   = useIsManager()
   const isStaff     = useIsStaffOrAbove()
+  const isFinance   = useIsFinance()
   const navigate    = useNavigate()
   const [darkMode, setDarkMode] = useState(() => {
     try {
@@ -65,7 +67,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
   const visibleNav = NAV.filter(item => {
     if (item.managerOnly) return isManager
+    if (item.to === '/revenue') return isStaff || isFinance
     if (item.staffOnly)   return isStaff
+    if (profile?.role === 'finance') return false
     return true
   })
 

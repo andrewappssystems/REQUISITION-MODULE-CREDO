@@ -29,6 +29,11 @@ React + Supabase web application replacing the Google Sheets system.
    - `supabase/migrations/005_profiles_default_role.sql`
    - `supabase/migrations/006_fix_auth_profile_trigger.sql`
    - `supabase/migrations/007_workflow_audit.sql`
+   - `supabase/migrations/008_add_finance_role.sql`
+   - `supabase/migrations/009_enable_finance_access.sql`
+   Run `008_add_finance_role.sql` by itself and let it finish before running
+   `009_enable_finance_access.sql`; PostgreSQL requires the new enum value to
+   commit before policies can use it.
 3. Then run the seed file:
    - `supabase/seed/001_seed.sql`
 
@@ -106,6 +111,7 @@ Existing Req IDs (REQ-2026-W34-001 etc.) copy straight across — nothing renumb
 | `field_officer` | Submit requests, view own submissions, dashboard |
 | `office_staff` | All above + full Master Log, Report View, Revenue |
 | `manager` | Everything + Properties, Settings, Users management |
+| `finance` | Revenue entry and rent history only |
 
 ---
 
@@ -146,6 +152,17 @@ Either:
 
 ## Inviting team members
 
+Managers can add a user directly from the app's **Users** page by entering the
+user's name, email, a temporary password, and a role. The account is confirmed
+immediately and can sign in without an invitation email. Share temporary
+passwords privately.
+Managers can edit a user's name, role, or active status in the Users table.
+Name changes are synchronized to both the app profile and Supabase Auth.
+
+Choose the **Finance** role for a user who needs to log and review rent revenue.
+Finance users can access the dashboard's rent module only; they cannot access
+requisitions, reports, user management, or system settings.
+
 1. Set up the Supabase CLI and link the project:
    ```bash
    supabase login
@@ -154,14 +171,13 @@ Either:
 2. Configure the Edge Function secret and deploy the invite function:
    ```bash
    supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-   supabase functions deploy invite-user --project-ref your-project-ref
+   supabase functions deploy create-user --project-ref your-project-ref
+   supabase functions deploy update-user --project-ref your-project-ref
    ```
    Find the service role key in **Supabase Dashboard → Project Settings → API**.
    Never add this key to the frontend `.env` or Vercel environment variables.
-   If the Users page says it cannot reach the Edge Function, confirm this deploy
-   completed successfully for the same project used by `VITE_SUPABASE_URL`.
-3. An active manager can then invite users from **Users** in the app. They receive
-   an email link to set a password, and their profile is created with the selected role.
+   Confirm the deploy succeeds for the same project used by `VITE_SUPABASE_URL`.
+3. An active manager can then create users directly from the app's **Users** page.
 4. For the first manager, invite the user from Supabase Dashboard → **Authentication → Users**,
    then set their role in SQL Editor:
    ```sql

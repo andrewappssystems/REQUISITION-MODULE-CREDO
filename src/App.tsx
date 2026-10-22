@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { Layout } from '@/components/layout/Layout'
-import { useAuth, useIsStaffOrAbove, useIsManager } from '@/context/AuthContext'
+import { useAuth, useIsFinance, useIsStaffOrAbove, useIsManager } from '@/context/AuthContext'
 import { PageLoader }  from '@/components/ui/Spinner'
 
 const Login = lazy(() => import('@/pages/Login').then(module => ({ default: module.Login })))
@@ -19,20 +19,32 @@ function ProtectedRoute({
   element,
   requireStaff    = false,
   requireManager  = false,
+  requireNonFinance = false,
+  requireRevenueAccess = false,
 }: {
   element:        React.ReactNode
   requireStaff?:  boolean
   requireManager?:boolean
+  requireNonFinance?: boolean
+  requireRevenueAccess?: boolean
 }) {
-  const { loading, signedIn } = useAuth()
+  const { loading, signedIn, profile } = useAuth()
   const isStaff   = useIsStaffOrAbove()
   const isManager = useIsManager()
+  const isFinance = useIsFinance()
 
   if (loading)    return <PageLoader/>
   if (!signedIn)  return <Navigate to="/login" replace/>
+  if (requireRevenueAccess && !(isStaff || isFinance)) return <Navigate to="/dashboard" replace/>
+  if (requireNonFinance && isFinance) return <Navigate to="/revenue" replace/>
   if (requireManager && !isManager) return <Navigate to="/dashboard" replace/>
   if (requireStaff   && !isStaff)   return <Navigate to="/dashboard" replace/>
   return <>{element}</>
+}
+
+function DefaultRoute() {
+  const { profile } = useAuth()
+  return <Navigate to={profile?.role === 'finance' ? '/revenue' : '/dashboard'} replace/>
 }
 
 export default function App() {
@@ -44,14 +56,14 @@ export default function App() {
 
         {/* Protected — all authenticated users */}
         <Route element={<Layout/>}>
-          <Route index element={<Navigate to="/dashboard" replace/>}/>
-          <Route path="/dashboard"   element={<ProtectedRoute element={<Dashboard/>}/>}/>
-          <Route path="/new-request" element={<ProtectedRoute element={<NewRequest/>}/>}/>
+          <Route index element={<DefaultRoute/>}/>
+          <Route path="/dashboard"   element={<ProtectedRoute element={<Dashboard/>} requireNonFinance/>}/>
+          <Route path="/new-request" element={<ProtectedRoute element={<NewRequest/>} requireNonFinance/>}/>
 
           {/* Office staff + managers */}
           <Route path="/log"    element={<ProtectedRoute element={<MasterLog/>}  requireStaff/>}/>
           <Route path="/report" element={<ProtectedRoute element={<ReportView/>} requireStaff/>}/>
-          <Route path="/revenue"element={<ProtectedRoute element={<Revenue/>}    requireStaff/>}/>
+          <Route path="/revenue"element={<ProtectedRoute element={<Revenue/>} requireRevenueAccess/>}/>
 
           {/* Managers only */}
           <Route path="/estates"  element={<ProtectedRoute element={<Estates/>}  requireManager/>}/>
@@ -61,7 +73,7 @@ export default function App() {
         </Route>
 
         {/* Fallback */}
-        <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
+        <Route path="*" element={<DefaultRoute/>}/>
       </Routes>
     </Suspense>
   )

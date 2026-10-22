@@ -343,12 +343,13 @@ export async function getAppAuditEvents(): Promise<AppAuditEvent[]> {
   return data ?? []
 }
 
-export async function inviteUser(payload: {
+export async function createUser(payload: {
   fullName: string
   email: string
+  password: string
   role: UserRole
 }): Promise<void> {
-  const { error } = await supabase.functions.invoke('invite-user', { body: payload })
+  const { error } = await supabase.functions.invoke('create-user', { body: payload })
   if (error) {
     const response = error.context
     if (response instanceof Response) {
@@ -357,7 +358,29 @@ export async function inviteUser(payload: {
     }
     if (error.name === 'FunctionsFetchError') {
       throw new Error(
-        'Could not reach the invite-user Edge Function. Deploy it to this Supabase project with: supabase functions deploy invite-user --project-ref YOUR_PROJECT_REF'
+        'Could not reach the create-user Edge Function. Deploy it to this Supabase project with: supabase functions deploy create-user --project-ref YOUR_PROJECT_REF'
+      )
+    }
+    throw error
+  }
+}
+
+export async function updateUser(payload: {
+  id: string
+  fullName: string
+  role: UserRole
+  active: boolean
+}): Promise<void> {
+  const { error } = await supabase.functions.invoke('update-user', { body: payload })
+  if (error) {
+    const response = error.context
+    if (response instanceof Response) {
+      const body = await response.clone().json().catch(() => null) as { error?: string } | null
+      if (body?.error) throw new Error(body.error)
+    }
+    if (error.name === 'FunctionsFetchError') {
+      throw new Error(
+        'Could not reach the update-user Edge Function. Deploy it with: supabase functions deploy update-user --project-ref YOUR_PROJECT_REF'
       )
     }
     throw error
