@@ -31,6 +31,7 @@ React + Supabase web application replacing the Google Sheets system.
    - `supabase/migrations/007_workflow_audit.sql`
    - `supabase/migrations/008_add_finance_role.sql`
    - `supabase/migrations/009_enable_finance_access.sql`
+   - `supabase/migrations/010_fix_status_and_request_edits.sql`
    Run `008_add_finance_role.sql` by itself and let it finish before running
    `009_enable_finance_access.sql`; PostgreSQL requires the new enum value to
    commit before policies can use it.
@@ -158,6 +159,8 @@ immediately and can sign in without an invitation email. Share temporary
 passwords privately.
 Managers can edit a user's name, role, or active status in the Users table.
 Name changes are synchronized to both the app profile and Supabase Auth.
+Office staff and managers can edit request details and amounts from the Master
+Log; changes are captured in the Activity Log when migration 007 is installed.
 
 Choose the **Finance** role for a user who needs to log and review rent revenue.
 Finance users can access the dashboard's rent module only; they cannot access

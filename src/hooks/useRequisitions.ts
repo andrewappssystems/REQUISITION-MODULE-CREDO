@@ -32,6 +32,7 @@ export function useCreateRequisition() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['requisitions'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['report'] })
     },
   })
 }

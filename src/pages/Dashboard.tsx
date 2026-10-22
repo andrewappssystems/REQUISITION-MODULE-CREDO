@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
-import { ClipboardList, Clock, Banknote, Building2, TrendingUp } from 'lucide-react'
+import { ClipboardList, Clock, Banknote, Building2, TrendingUp, Plus } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useDashboardKPIs, useSpendByEstate, useSpendByCategory } from '@/hooks/useDashboard'
 import { Card, CardHeader, CardTitle, CardBody } from '@/components/ui/Card'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -46,9 +47,18 @@ export function Dashboard() {
   return (
     <div className="p-6 max-w-7xl mx-auto">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">{greeting}</h1>
-          <p className="text-gray-500 text-sm mt-1">Live overview of all requisitions</p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">{greeting}</h1>
+            <p className="text-gray-500 text-sm mt-1">Live overview of all requisitions</p>
+          </div>
+          <Link
+            to="/new-request"
+            className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-navy-700"
+          >
+            <Plus size={16}/>
+            New Request
+          </Link>
         </div>
         <time dateTime={now.toISOString()} className="text-sm text-gray-500">
           {now.toLocaleString('en-UG', {
