@@ -168,18 +168,20 @@ requisitions, reports, user management, or system settings.
 
 1. Set up the Supabase CLI and link the project:
    ```bash
-   supabase login
-   supabase link --project-ref your-project-ref
+   npx.cmd --yes supabase@latest login
+   npx.cmd --yes supabase@latest link --project-ref your-project-ref
    ```
-2. Configure the Edge Function secret and deploy the invite function:
+2. Configure the Edge Function secret and deploy both user-management functions:
    ```bash
-   supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-   supabase functions deploy create-user --project-ref your-project-ref
-   supabase functions deploy update-user --project-ref your-project-ref
+   npx.cmd --yes supabase@latest secrets set SUPABASE_SERVICE_ROLE_KEY=your-service-role-key --project-ref your-project-ref
+   npx.cmd --yes supabase@latest functions deploy create-user --project-ref your-project-ref
+   npx.cmd --yes supabase@latest functions deploy update-user --project-ref your-project-ref
    ```
    Find the service role key in **Supabase Dashboard → Project Settings → API**.
    Never add this key to the frontend `.env` or Vercel environment variables.
-   Confirm the deploy succeeds for the same project used by `VITE_SUPABASE_URL`.
+   Both functions must be deployed to the same project whose URL is configured
+   in `VITE_SUPABASE_URL`. The Users page displays that project's ref if it
+   cannot connect to a function.
 3. An active manager can then create users directly from the app's **Users** page.
 4. For the first manager, invite the user from Supabase Dashboard → **Authentication → Users**,
    then set their role in SQL Editor:

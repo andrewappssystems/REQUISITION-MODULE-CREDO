@@ -343,6 +343,32 @@ export async function getAppAuditEvents(): Promise<AppAuditEvent[]> {
   return data ?? []
 }
 
+async function throwEdgeFunctionError(functionName: string, error: Error): Promise<never> {
+  const response = 'context' in error ? error.context : null
+  if (response instanceof Response) {
+    const body = await response.clone().json().catch(() => null) as { error?: string; message?: string } | null
+    if (body?.error || body?.message) throw new Error(body.error ?? body.message)
+  }
+
+  if (error.name === 'FunctionsFetchError') {
+    const projectRef = new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split('.')[0]
+    throw new Error(
+      `The ${functionName} function could not be reached for Supabase project "${projectRef}". ` +
+      `Check that it is deployed to this same project, then run: ` +
+      `supabase functions deploy ${functionName} --project-ref ${projectRef}. ` +
+      `Also check that the browser can reach ${import.meta.env.VITE_SUPABASE_URL}.`
+    )
+  }
+
+  if (error.name === 'FunctionsRelayError') {
+    throw new Error(
+      `Supabase could not route the ${functionName} request. Confirm the function is deployed to project "${new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split('.')[0]}".`
+    )
+  }
+
+  throw error
+}
+
 export async function createUser(payload: {
   fullName: string
   email: string
@@ -350,19 +376,7 @@ export async function createUser(payload: {
   role: UserRole
 }): Promise<void> {
   const { error } = await supabase.functions.invoke('create-user', { body: payload })
-  if (error) {
-    const response = error.context
-    if (response instanceof Response) {
-      const body = await response.clone().json().catch(() => null) as { error?: string } | null
-      if (body?.error) throw new Error(body.error)
-    }
-    if (error.name === 'FunctionsFetchError') {
-      throw new Error(
-        'Could not reach the create-user Edge Function. Deploy it to this Supabase project with: supabase functions deploy create-user --project-ref YOUR_PROJECT_REF'
-      )
-    }
-    throw error
-  }
+  if (error) await throwEdgeFunctionError('create-user', error)
 }
 
 export async function updateUser(payload: {
@@ -372,19 +386,7 @@ export async function updateUser(payload: {
   active: boolean
 }): Promise<void> {
   const { error } = await supabase.functions.invoke('update-user', { body: payload })
-  if (error) {
-    const response = error.context
-    if (response instanceof Response) {
-      const body = await response.clone().json().catch(() => null) as { error?: string } | null
-      if (body?.error) throw new Error(body.error)
-    }
-    if (error.name === 'FunctionsFetchError') {
-      throw new Error(
-        'Could not reach the update-user Edge Function. Deploy it with: supabase functions deploy update-user --project-ref YOUR_PROJECT_REF'
-      )
-    }
-    throw error
-  }
+  if (error) await throwEdgeFunctionError('update-user', error)
 }
 
 export async function updateProfile(
