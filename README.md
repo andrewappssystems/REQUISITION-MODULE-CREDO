@@ -163,7 +163,8 @@ Office staff and managers can edit request details and amounts from the Master
 Log; changes are captured in the Activity Log when migration 007 is installed.
 
 Choose the **Finance** role for a user who needs to log and review rent revenue.
-Finance users can access the dashboard's rent module only; they cannot access
+Finance users can add, edit, and delete any rent entry in the dashboard's rent
+module; they cannot access
 requisitions, reports, user management, or system settings.
 
 1. Set up the Supabase CLI and link the project:
