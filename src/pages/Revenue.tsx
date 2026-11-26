@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { CheckCircle } from 'lucide-react'
+import { CheckCircle, Pencil, Trash2, X } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getRevenueEntries, createRevenueEntry } from '@/lib/api'
+import {
+  getRevenueEntries, createRevenueEntry, updateRevenueEntry, deleteRevenueEntry
+} from '@/lib/api'
 import { useEstates } from '@/hooks/useEstates'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardHeader, CardTitle, CardBody } from '@/components/ui/Card'
@@ -9,7 +11,7 @@ import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea, Label, FormField } from '@/components/ui/Input'
 import { Spinner, PageLoader } from '@/components/ui/Spinner'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
-import type { RevenueInput } from '@/types'
+import type { RevenueEntry, RevenueInput } from '@/types'
 
 const EMPTY: RevenueInput = {
   estate_id: '', period_from: '', period_to: '', amount: 0, notes: ''
@@ -20,8 +22,10 @@ export function Revenue() {
   const qc                = useQueryClient()
   const { data: estates } = useEstates(true)
   const [form, setForm]   = useState<RevenueInput>(EMPTY)
+  const [editing, setEditing] = useState<RevenueEntry | null>(null)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+  const isFinance = profile?.role === 'finance'
 
   const { data: entries, isLoading, error: entriesError } = useQuery({
     queryKey: ['revenue'],
@@ -29,6 +33,7 @@ export function Revenue() {
   })
 
   const overlappingEntry = (entries ?? []).find(entry =>
+    entry.id !== editing?.id &&
     entry.estate_id === form.estate_id &&
     form.period_from !== '' &&
     form.period_to !== '' &&
@@ -49,6 +54,69 @@ export function Revenue() {
     },
   })
 
+  const updateMut = useMutation({
+    mutationFn: ({ id, input }: { id: string; input: RevenueInput }) =>
+      updateRevenueEntry(id, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['revenue'] })
+      setEditing(null)
+      setForm(EMPTY)
+      setSaved(true)
+      setError('')
+      setTimeout(() => setSaved(false), 3000)
+    },
+    onError: (err: unknown) => {
+      setError(err instanceof Error ? err.message : 'Failed to update entry')
+    },
+  })
+
+  const deleteMut = useMutation({
+    mutationFn: deleteRevenueEntry,
+    onSuccess: async (_data, deletedId) => {
+      await qc.invalidateQueries({ queryKey: ['revenue'] })
+      if (editing?.id === deletedId) {
+        setEditing(null)
+        setForm(EMPTY)
+      }
+      setError('')
+    },
+    onError: (err: unknown) => {
+      setError(err instanceof Error ? err.message : 'Failed to delete entry')
+    },
+  })
+
+  function startEditing(entry: RevenueEntry) {
+    setError('')
+    setSaved(false)
+    setEditing(entry)
+    setForm({
+      estate_id: entry.estate_id,
+      period_from: entry.period_from,
+      period_to: entry.period_to,
+      amount: entry.amount,
+      notes: entry.notes ?? '',
+    })
+  }
+
+  function cancelEditing() {
+    if (updateMut.isPending) return
+    setEditing(null)
+    setForm(EMPTY)
+    setError('')
+  }
+
+  async function handleDelete(entry: RevenueEntry) {
+    if (!window.confirm(`Delete the rent entry for ${entry.estate_name} (${fmtDate(entry.period_from)} – ${fmtDate(entry.period_to)})? This cannot be undone.`)) {
+      return
+    }
+    setError('')
+    try {
+      await deleteMut.mutateAsync(entry.id)
+    } catch {
+      // The mutation error is shown in the page alert.
+    }
+  }
+
   function set<K extends keyof RevenueInput>(k: K, v: RevenueInput[K]) {
     setForm(f => ({ ...f, [k]: v }))
   }
@@ -67,9 +135,10 @@ export function Revenue() {
       `A rent entry already exists for this estate during ${fmtDate(overlappingEntry.period_from)} to ${fmtDate(overlappingEntry.period_to)}. Save another overlapping entry anyway?`
     )) return
     try {
-      await createMut.mutateAsync(form)
-    } catch (err: any) {
-      setError(err.message ?? 'Failed to save')
+      if (editing) await updateMut.mutateAsync({ id: editing.id, input: form })
+      else await createMut.mutateAsync(form)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save')
     }
   }
 
@@ -84,7 +153,7 @@ export function Revenue() {
         {/* Entry form */}
         <div className="lg:col-span-1">
           <Card>
-            <CardHeader><CardTitle>Log rent collected</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{editing ? 'Edit rent collected' : 'Log rent collected'}</CardTitle></CardHeader>
             <CardBody>
               {saved && (
                 <div className="mb-4 flex items-center gap-2 p-3 bg-green-50 border border-green-200 rounded-lg text-green-800 text-sm">
@@ -109,6 +178,9 @@ export function Revenue() {
                   <Label required>Property</Label>
                   <Select value={form.estate_id} onChange={e => set('estate_id', e.target.value)} required>
                     <option value="">Select property…</option>
+                    {editing && !(estates ?? []).some(e => e.id === editing.estate_id) && (
+                      <option value={editing.estate_id}>{editing.estate_name} (inactive)</option>
+                    )}
                     {(estates ?? []).map(e => (
                       <option key={e.id} value={e.id}>{e.name}</option>
                     ))}
@@ -137,11 +209,16 @@ export function Revenue() {
                     onChange={e => set('notes', e.target.value)}
                     placeholder="Optional"/>
                 </FormField>
-                <Button type="submit" className="w-full" disabled={createMut.isPending || isLoading || !!entriesError}>
-                  {createMut.isPending
-                    ? <><Spinner className="h-4 w-4"/>Saving…</>
-                    : isLoading ? 'Checking existing entries…' : 'Save entry'}
+                <Button type="submit" className="w-full" disabled={createMut.isPending || updateMut.isPending || isLoading || !!entriesError}>
+                  {createMut.isPending || updateMut.isPending
+                    ? <><Spinner className="h-4 w-4"/>{editing ? 'Updating…' : 'Saving…'}</>
+                    : isLoading ? 'Checking existing entries…' : editing ? 'Update entry' : 'Save entry'}
                 </Button>
+                {editing && (
+                  <Button type="button" variant="secondary" className="w-full" onClick={cancelEditing} disabled={updateMut.isPending}>
+                    <X size={15}/>Cancel edit
+                  </Button>
+                )}
               </form>
             </CardBody>
           </Card>
@@ -160,7 +237,7 @@ export function Revenue() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-navy-600 text-white">
-                      {['Property','Period From','Period To','Rent Collected','Notes','Entered'].map(h => (
+                      {['Property','Period From','Period To','Rent Collected','Notes','Entered', ...(isFinance ? ['Actions'] : [])].map(h => (
                         <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide">
                           {h}
                         </th>
@@ -170,7 +247,7 @@ export function Revenue() {
                   <tbody>
                     {(entries ?? []).length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="text-center py-10 text-gray-400">
+                        <td colSpan={isFinance ? 7 : 6} className="text-center py-10 text-gray-400">
                           No entries yet
                         </td>
                       </tr>
@@ -186,6 +263,29 @@ export function Revenue() {
                         <td className="px-4 py-2.5 whitespace-nowrap text-gray-400 text-xs">
                           {fmtDate(r.entered_at)}
                         </td>
+                        {isFinance && (
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => startEditing(r)}
+                                aria-label={`Edit rent entry for ${r.estate_name}`}
+                                className="rounded p-1.5 text-gray-500 hover:bg-navy-50 hover:text-navy-700"
+                              >
+                                <Pencil size={14}/>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDelete(r)}
+                                disabled={deleteMut.isPending}
+                                aria-label={`Delete rent entry for ${r.estate_name}`}
+                                className="rounded p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                              >
+                                <Trash2 size={14}/>
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
