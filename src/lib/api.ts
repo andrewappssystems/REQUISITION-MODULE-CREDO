@@ -223,6 +223,28 @@ export async function createRevenueEntry(
   return data
 }
 
+export async function updateRevenueEntry(
+  id: string,
+  input: RevenueInput
+): Promise<RevenueEntry> {
+  const { data, error } = await supabase
+    .from('revenue_entries')
+    .update(input)
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) throw error
+  return data
+}
+
+export async function deleteRevenueEntry(id: string): Promise<void> {
+  const { error } = await supabase
+    .from('revenue_entries')
+    .delete()
+    .eq('id', id)
+  if (error) throw error
+}
+
 // ── Dashboard ─────────────────────────────────────────────────
 
 export async function getDashboardKPIs(): Promise<DashboardKPIs> {
