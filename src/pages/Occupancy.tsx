@@ -1,15 +1,60 @@
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/Card'
+import { useState } from 'react'
+import { Card } from '@/components/ui/Card'
+import { OnboardingTab } from './occupancy/OnboardingTab'
+import { OverviewTab } from './occupancy/OverviewTab'
+import { RenovationsTab } from './occupancy/RenovationsTab'
+import { SecurityDepositsTab } from './occupancy/SecurityDepositsTab'
+import { TenantRollTab } from './occupancy/TenantRollTab'
+import { VacantUnitsTab } from './occupancy/VacantUnitsTab'
+
+const TABS = [
+  { id: 'overview', label: 'Overview', component: OverviewTab },
+  { id: 'tenants', label: 'Tenant roll', component: TenantRollTab },
+  { id: 'vacant', label: 'Vacant units', component: VacantUnitsTab },
+  { id: 'onboarding', label: 'Onboarding', component: OnboardingTab },
+  { id: 'deposits', label: 'Security deposits', component: SecurityDepositsTab },
+  { id: 'renovations', label: 'Renovations', component: RenovationsTab },
+] as const
 
 export function Occupancy() {
+  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('overview')
+  const ActiveTab = TABS.find(tab => tab.id === activeTab)?.component ?? OverviewTab
+
   return (
-    <div className="mx-auto max-w-4xl">
-      <Card>
-        <CardHeader className="rounded-t-xl bg-blue-50">
-          <CardTitle>Occupancy</CardTitle>
-        </CardHeader>
-        <CardBody>
-          <p className="text-gray-600">The occupancy module is coming soon.</p>
-        </CardBody>
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Occupancy</h1>
+        <p className="mt-1 text-sm text-gray-500">Manage units, tenancies, and occupancy records.</p>
+      </div>
+      <Card className="overflow-hidden">
+        <div role="tablist" aria-label="Occupancy modules" className="flex overflow-x-auto border-b border-gray-200">
+          {TABS.map(tab => (
+            <button
+              key={tab.id}
+              id={`occupancy-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              aria-controls="occupancy-tab-panel"
+              onClick={() => setActiveTab(tab.id)}
+              className={`shrink-0 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                activeTab === tab.id
+                  ? 'border-navy-600 bg-navy-50 text-gray-900'
+                  : 'border-transparent text-gray-500 hover:bg-gray-50 hover:text-gray-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div
+          id="occupancy-tab-panel"
+          role="tabpanel"
+          aria-labelledby={`occupancy-tab-${activeTab}`}
+          className="p-4 sm:p-5"
+        >
+          <ActiveTab/>
+        </div>
       </Card>
     </div>
   )

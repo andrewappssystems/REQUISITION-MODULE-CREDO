@@ -29,6 +29,167 @@ export interface Estate {
   updated_at: string
 }
 
+export interface OccupancyEstateSummary {
+  estate_id: string
+  estate_name: string
+  total_units: number
+  occupied_units: number
+  vacant_units: number
+  occupancy_rate: number
+  vacancy_rate: number
+}
+
+export interface OccupancyMovement {
+  new_tenants: number
+  vacated: number
+  net_change: number
+}
+
+export interface OccupancyUnit {
+  unit_id: string
+  estate_id: string
+  estate_name: string
+  unit_label: string
+  description: string | null
+  listed_rent: number | null
+  active: boolean
+  tenancy_id: string | null
+  tenant_id: string | null
+  tenant_name: string | null
+  phone: string | null
+  phone_alt: string | null
+  tenant_notes: string | null
+  monthly_rent: number | null
+  rent_due_day: number | null
+  move_in_date: string | null
+  handover_form_status: string | null
+  initial_feedback: string | null
+  followup_feedback: string | null
+  tenancy_notes: string | null
+}
+
+export interface OccupancyPage<T> {
+  rows: T[]
+  count: number
+}
+
+export type OccupancyStatusFilter = 'all' | 'occupied' | 'vacant'
+
+export interface OccupancyUnitFilters {
+  page: number
+  pageSize?: number
+  estateId?: string
+  status?: OccupancyStatusFilter
+  search?: string
+}
+
+export interface OccupancyUnitInput {
+  estate_id: string
+  unit_label: string
+  description: string | null
+  listed_rent: number | null
+}
+
+export interface OccupancyMoveInInput {
+  unit_id: string
+  full_name: string
+  phone: string | null
+  phone_alt: string | null
+  monthly_rent: number
+  move_in_date: string
+  rent_due_day: number
+}
+
+export interface OccupancyTenantEditInput {
+  tenancy_id: string
+  tenant_id: string
+  full_name: string
+  phone: string | null
+  phone_alt: string | null
+  tenant_notes: string | null
+  monthly_rent: number
+  rent_due_day: number
+}
+
+export interface OccupancyOnboardingRecord {
+  tenancy_id: string
+  estate_id: string
+  estate_name: string
+  unit_id: string
+  unit_label: string
+  tenant_id: string
+  tenant_name: string
+  move_in_date: string
+  monthly_rent: number
+  rent_due_day: number
+  handover_form_status: string | null
+  initial_feedback: string | null
+  followup_feedback: string | null
+}
+
+export interface OccupancyOnboardingInput {
+  tenancy_id: string
+  handover_form_status: string | null
+  initial_feedback: string | null
+  followup_feedback: string | null
+}
+
+export interface SecurityDeposit {
+  id: string
+  estate_id: string | null
+  estate_name: string | null
+  unit_label: string | null
+  tenant_name: string | null
+  contact: string | null
+  deposit_amount: number | null
+  amount_deducted: number | null
+  balance_to_refund: number | null
+  date_refunded: string | null
+  status: string | null
+  notes: string | null
+  source: string
+  created_at: string
+  updated_at: string
+}
+
+export interface SecurityDepositInput {
+  estate_id: string | null
+  estate_name: string | null
+  unit_label: string | null
+  tenant_name: string | null
+  contact: string | null
+  deposit_amount: number | null
+  amount_deducted: number | null
+  balance_to_refund: number | null
+  date_refunded: string | null
+  status: string | null
+  notes: string | null
+}
+
+export interface UnitRenovation {
+  id: string
+  estate_id: string | null
+  estate_name: string | null
+  unit_label: string | null
+  size: string | null
+  effective_date: string | null
+  status: 'Needs renovation' | 'In progress' | 'Ready' | 'Occupied'
+  comment: string | null
+  source: string
+  created_at: string
+  updated_at: string
+}
+
+export interface UnitRenovationInput {
+  estate_id: string | null
+  estate_name: string | null
+  unit_label: string | null
+  size: string | null
+  effective_date: string | null
+  status: UnitRenovation['status']
+  comment: string | null
+}
+
 export interface Category {
   id: number
   name: string

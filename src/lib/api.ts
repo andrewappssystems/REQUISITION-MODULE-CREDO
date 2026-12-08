@@ -7,7 +7,12 @@ import { getWeekLabel, genReqCode } from './utils'
 import type {
   Requisition, RequisitionInput, Estate, Category,
   PaymentMethod, RevenueInput, RevenueEntry,
-  DashboardKPIs, ReportEstate, Profile, UserRole, AppAuditEvent
+  DashboardKPIs, ReportEstate, Profile, UserRole, AppAuditEvent,
+  OccupancyEstateSummary, OccupancyMovement, OccupancyOnboardingInput,
+  OccupancyOnboardingRecord, OccupancyPage, OccupancyTenantEditInput,
+  OccupancyUnit, OccupancyUnitFilters, OccupancyUnitInput,
+  OccupancyMoveInInput, SecurityDeposit, SecurityDepositInput,
+  UnitRenovation, UnitRenovationInput,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -242,6 +247,280 @@ export async function deleteRevenueEntry(id: string): Promise<void> {
     .from('revenue_entries')
     .delete()
     .eq('id', id)
+  if (error) throw error
+}
+
+// ── Occupancy ─────────────────────────────────────────────────
+
+const OCCUPANCY_PAGE_SIZE = 25
+
+function occupancyPageRange(page: number, pageSize = OCCUPANCY_PAGE_SIZE) {
+  const safePage = Math.max(1, page)
+  return {
+    from: (safePage - 1) * pageSize,
+    to: safePage * pageSize - 1,
+  }
+}
+
+function occupancySearchValue(value: string) {
+  return `"%${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}%"`
+}
+
+export async function getOccupancyOverview(): Promise<OccupancyEstateSummary[]> {
+  const { data, error } = await supabase
+    .from('v_occupancy_by_estate')
+    .select('*')
+    .order('estate_name')
+  if (error) throw error
+  return data ?? []
+}
+
+export async function getOccupancyMovement(from: string, to: string): Promise<OccupancyMovement> {
+  const { data, error } = await supabase.rpc('occupancy_movement', {
+    p_from: from,
+    p_to: to,
+  })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error('Occupancy movement returned no results.')
+  return {
+    new_tenants: Number(row.new_tenants),
+    vacated: Number(row.vacated),
+    net_change: Number(row.net_change),
+  }
+}
+
+export async function getOccupancyUnitsPage(
+  filters: OccupancyUnitFilters
+): Promise<OccupancyPage<OccupancyUnit>> {
+  const { from, to } = occupancyPageRange(filters.page, filters.pageSize)
+  let query = supabase
+    .from('v_occupancy_unit_roll')
+    .select('*', { count: 'exact' })
+    .order('estate_name')
+    .order('unit_label')
+    .range(from, to)
+
+  if (filters.estateId) query = query.eq('estate_id', filters.estateId)
+  if (filters.status === 'occupied') query = query.not('tenancy_id', 'is', null)
+  if (filters.status === 'vacant') query = query.is('tenancy_id', null)
+  if (filters.search?.trim()) {
+    const value = occupancySearchValue(filters.search.trim())
+    query = query.or([
+      `tenant_name.ilike.${value}`,
+      `phone.ilike.${value}`,
+      `unit_label.ilike.${value}`,
+      `estate_name.ilike.${value}`,
+    ].join(','))
+  }
+
+  const { data, error, count } = await query
+  if (error) throw error
+  return { rows: data ?? [], count: count ?? 0 }
+}
+
+export async function getVacantOccupancyUnitsPage(
+  estateId: string | undefined,
+  page: number,
+  pageSize = OCCUPANCY_PAGE_SIZE
+): Promise<OccupancyPage<OccupancyUnit>> {
+  const { from, to } = occupancyPageRange(page, pageSize)
+  let query = supabase
+    .from('v_occupancy_unit_roll')
+    .select('*', { count: 'exact' })
+    .is('tenancy_id', null)
+    .order('estate_name')
+    .order('unit_label')
+    .range(from, to)
+  if (estateId) query = query.eq('estate_id', estateId)
+  const { data, error, count } = await query
+  if (error) throw error
+  return { rows: data ?? [], count: count ?? 0 }
+}
+
+export async function createOccupancyUnit(input: OccupancyUnitInput): Promise<void> {
+  const { error } = await supabase.from('units').insert(input)
+  if (error) throw error
+}
+
+export async function updateOccupancyUnit(
+  id: string,
+  input: Partial<Pick<OccupancyUnitInput, 'unit_label' | 'description' | 'listed_rent'>>
+): Promise<void> {
+  const { error } = await supabase.from('units').update(input).eq('id', id)
+  if (error) throw error
+}
+
+export async function moveInOccupancyTenant(input: OccupancyMoveInInput): Promise<string> {
+  const { data, error } = await supabase.rpc('move_in_occupancy_tenant', {
+    p_unit_id: input.unit_id,
+    p_full_name: input.full_name,
+    p_phone: input.phone,
+    p_phone_alt: input.phone_alt,
+    p_monthly_rent: input.monthly_rent,
+    p_move_in_date: input.move_in_date,
+    p_rent_due_day: input.rent_due_day,
+  })
+  if (error) throw error
+  if (!data) throw new Error('The tenancy could not be created.')
+  return data
+}
+
+export async function updateOccupancyTenant(input: OccupancyTenantEditInput): Promise<void> {
+  const { error } = await supabase.rpc('update_occupancy_tenant', {
+    p_tenancy_id: input.tenancy_id,
+    p_tenant_id: input.tenant_id,
+    p_full_name: input.full_name,
+    p_phone: input.phone,
+    p_phone_alt: input.phone_alt,
+    p_tenant_notes: input.tenant_notes,
+    p_monthly_rent: input.monthly_rent,
+    p_rent_due_day: input.rent_due_day,
+  })
+  if (error) throw error
+}
+
+export async function recordOccupancyMoveOut(id: string, date: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('tenancies')
+    .update({ move_out_date: date })
+    .eq('id', id)
+    .is('move_out_date', null)
+    .select('id')
+    .single()
+  if (error) throw error
+  if (!data) throw new Error('The open tenancy could not be found.')
+}
+
+export async function getOccupancyOnboardingPage(
+  page: number,
+  pageSize = OCCUPANCY_PAGE_SIZE
+): Promise<OccupancyPage<OccupancyOnboardingRecord>> {
+  const { from, to } = occupancyPageRange(page, pageSize)
+  const { data, error, count } = await supabase
+    .from('tenancies')
+    .select(`
+      id, move_in_date, monthly_rent, rent_due_day,
+      handover_form_status, initial_feedback, followup_feedback,
+      unit:units!inner(id, unit_label, estate_id, estate:estates!inner(name)),
+      tenant:tenants!inner(id, full_name)
+    `, { count: 'exact' })
+    .not('move_in_date', 'is', null)
+    .order('move_in_date', { ascending: false })
+    .order('id', { ascending: false })
+    .range(from, to)
+  if (error) throw error
+
+  const rows: OccupancyOnboardingRecord[] = (data ?? []).map((row: any) => ({
+    tenancy_id: row.id,
+    estate_id: row.unit.estate_id,
+    estate_name: row.unit.estate.name,
+    unit_id: row.unit.id,
+    unit_label: row.unit.unit_label,
+    tenant_id: row.tenant.id,
+    tenant_name: row.tenant.full_name,
+    move_in_date: row.move_in_date,
+    monthly_rent: row.monthly_rent,
+    rent_due_day: row.rent_due_day,
+    handover_form_status: row.handover_form_status,
+    initial_feedback: row.initial_feedback,
+    followup_feedback: row.followup_feedback,
+  }))
+  return { rows, count: count ?? 0 }
+}
+
+export async function updateOccupancyOnboarding(input: OccupancyOnboardingInput): Promise<void> {
+  const { error } = await supabase
+    .from('tenancies')
+    .update({
+      handover_form_status: input.handover_form_status,
+      initial_feedback: input.initial_feedback,
+      followup_feedback: input.followup_feedback,
+    })
+    .eq('id', input.tenancy_id)
+  if (error) throw error
+}
+
+export async function getSecurityDepositsPage(filters: {
+  page: number
+  pageSize?: number
+  estateId?: string
+  status?: string
+}): Promise<OccupancyPage<SecurityDeposit>> {
+  const { from, to } = occupancyPageRange(filters.page, filters.pageSize)
+  let query = supabase
+    .from('security_deposits')
+    .select('*, estate:estates(name)', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(from, to)
+  if (filters.estateId) query = query.eq('estate_id', filters.estateId)
+  if (filters.status) query = query.eq('status', filters.status)
+  const { data, error, count } = await query
+  if (error) throw error
+
+  const rows: SecurityDeposit[] = (data ?? []).map((row: any) => ({
+    ...row,
+    estate_name: row.estate_name ?? row.estate?.name ?? null,
+  }))
+  return { rows, count: count ?? 0 }
+}
+
+export async function getSecurityDepositStatuses(): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('security_deposits')
+    .select('status')
+    .not('status', 'is', null)
+    .order('status')
+  if (error) throw error
+  return [...new Set((data ?? []).map((row: { status: string | null }) => row.status).filter(
+    (status): status is string => !!status
+  ))]
+}
+
+export async function createSecurityDeposit(input: SecurityDepositInput): Promise<void> {
+  const { error } = await supabase
+    .from('security_deposits')
+    .insert({ ...input, source: 'manual' })
+  if (error) throw error
+}
+
+export async function updateSecurityDeposit(
+  id: string,
+  input: SecurityDepositInput
+): Promise<void> {
+  const { error } = await supabase.from('security_deposits').update(input).eq('id', id)
+  if (error) throw error
+}
+
+export async function getUnitRenovationsPage(page: number, pageSize = OCCUPANCY_PAGE_SIZE) {
+  const { from, to } = occupancyPageRange(page, pageSize)
+  const { data, error, count } = await supabase
+    .from('unit_renovations')
+    .select('*, estate:estates(name)', { count: 'exact' })
+    .order('effective_date', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
+    .range(from, to)
+  if (error) throw error
+
+  const rows: UnitRenovation[] = (data ?? []).map((row: any) => ({
+    ...row,
+    estate_name: row.estate_name ?? row.estate?.name ?? null,
+  }))
+  return { rows, count: count ?? 0 }
+}
+
+export async function createUnitRenovation(input: UnitRenovationInput): Promise<void> {
+  const { error } = await supabase
+    .from('unit_renovations')
+    .insert({ ...input, source: 'manual' })
+  if (error) throw error
+}
+
+export async function updateUnitRenovation(
+  id: string,
+  input: UnitRenovationInput
+): Promise<void> {
+  const { error } = await supabase.from('unit_renovations').update(input).eq('id', id)
   if (error) throw error
 }
 

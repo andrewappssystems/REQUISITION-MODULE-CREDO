@@ -34,11 +34,17 @@ React + Supabase web application replacing the Google Sheets system.
    - `supabase/migrations/010_fix_status_and_request_edits.sql`
    - `supabase/migrations/011_finance_revenue_edits.sql`
    - `supabase/migrations/012_add_occupancy_manager_role.sql`
+   - `supabase/migrations/013_occupancy.sql`
+   - `supabase/migrations/014_arrears.sql`
+   - `supabase/migrations/015_occupancy_unit_roll.sql`
    Run `008_add_finance_role.sql` by itself and let it finish before running
    `009_enable_finance_access.sql`; PostgreSQL requires the new enum value to
    commit before policies can use it.
    Run `012_add_occupancy_manager_role.sql` by itself and let it commit before
    deploying code that uses the new role.
+   Run migrations `013`, `014`, and `015` in order after `012`; `015` provides
+   the security-invoker unit roll and tenant edit/move-in functions used by the
+   Occupancy page.
 3. Then run the seed file:
    - `supabase/seed/001_seed.sql`
 
