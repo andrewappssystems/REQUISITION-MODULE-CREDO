@@ -2,7 +2,7 @@
 // All TypeScript types — mirrors the database schema exactly
 // ============================================================
 
-export type UserRole = 'field_officer' | 'office_staff' | 'manager' | 'finance'
+export type UserRole = 'field_officer' | 'office_staff' | 'manager' | 'finance' | 'occupancy_manager'
 export type ReqStatus = 'Pending' | 'Paid' | 'Rejected'
 export type ReqPriority = 'High' | 'Medium' | 'Low'
 export type PropertyType = 'Residential' | 'Commercial' | 'Industrial' | 'Mixed Use'

@@ -32,9 +32,13 @@ React + Supabase web application replacing the Google Sheets system.
    - `supabase/migrations/008_add_finance_role.sql`
    - `supabase/migrations/009_enable_finance_access.sql`
    - `supabase/migrations/010_fix_status_and_request_edits.sql`
+   - `supabase/migrations/011_finance_revenue_edits.sql`
+   - `supabase/migrations/012_add_occupancy_manager_role.sql`
    Run `008_add_finance_role.sql` by itself and let it finish before running
    `009_enable_finance_access.sql`; PostgreSQL requires the new enum value to
    commit before policies can use it.
+   Run `012_add_occupancy_manager_role.sql` by itself and let it commit before
+   deploying code that uses the new role.
 3. Then run the seed file:
    - `supabase/seed/001_seed.sql`
 
@@ -113,6 +117,7 @@ Existing Req IDs (REQ-2026-W34-001 etc.) copy straight across — nothing renumb
 | `office_staff` | All above + full Master Log, Report View, Revenue |
 | `manager` | Everything + Properties, Settings, Users management |
 | `finance` | Revenue entry and rent history only |
+| `occupancy_manager` | Occupancy module |
 
 ---
 
@@ -166,6 +171,9 @@ Choose the **Finance** role for a user who needs to log and review rent revenue.
 Finance users can add, edit, and delete any rent entry in the dashboard's rent
 module; they cannot access
 requisitions, reports, user management, or system settings.
+
+Choose the **Occupancy Manager** role for a user who needs access to the
+occupancy module.
 
 1. Set up the Supabase CLI and link the project:
    ```bash

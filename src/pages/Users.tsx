@@ -15,6 +15,7 @@ const ROLES: { value: UserRole; label: string }[] = [
   { value: 'office_staff',  label: 'Office Staff'  },
   { value: 'manager',       label: 'Manager'        },
   { value: 'finance',       label: 'Finance'        },
+  { value: 'occupancy_manager', label: 'Occupancy Manager' },
 ]
 
 export function Users() {

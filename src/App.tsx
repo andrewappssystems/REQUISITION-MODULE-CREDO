@@ -1,7 +1,10 @@
 import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { Layout } from '@/components/layout/Layout'
-import { useAuth, useIsFinance, useIsStaffOrAbove, useIsManager } from '@/context/AuthContext'
+import {
+  useAuth, useCanViewArrears, useCanViewOccupancy, useIsFinance,
+  useIsOccupancyManager, useIsStaffOrAbove, useIsManager,
+} from '@/context/AuthContext'
 import { PageLoader }  from '@/components/ui/Spinner'
 
 const Login = lazy(() => import('@/pages/Login').then(module => ({ default: module.Login })))
@@ -14,6 +17,14 @@ const Estates = lazy(() => import('@/pages/Estates').then(module => ({ default: 
 const Settings = lazy(() => import('@/pages/Settings').then(module => ({ default: module.Settings })))
 const Users = lazy(() => import('@/pages/Users').then(module => ({ default: module.Users })))
 const ActivityLog = lazy(() => import('@/pages/ActivityLog').then(module => ({ default: module.ActivityLog })))
+const Occupancy = lazy(() => import('@/pages/Occupancy').then(module => ({ default: module.Occupancy })))
+const Arrears = lazy(() => import('@/pages/Arrears').then(module => ({ default: module.Arrears })))
+
+function roleHome(role: string | undefined) {
+  if (role === 'finance') return '/revenue'
+  if (role === 'occupancy_manager') return '/occupancy'
+  return '/dashboard'
+}
 
 function ProtectedRoute({
   element,
@@ -21,21 +32,33 @@ function ProtectedRoute({
   requireManager  = false,
   requireNonFinance = false,
   requireRevenueAccess = false,
+  requireNonOccupancy = false,
+  requireOccupancyAccess = false,
+  requireArrearsAccess = false,
 }: {
   element:        React.ReactNode
   requireStaff?:  boolean
   requireManager?:boolean
   requireNonFinance?: boolean
   requireRevenueAccess?: boolean
+  requireNonOccupancy?: boolean
+  requireOccupancyAccess?: boolean
+  requireArrearsAccess?: boolean
 }) {
   const { loading, signedIn, profile } = useAuth()
   const isStaff   = useIsStaffOrAbove()
   const isManager = useIsManager()
   const isFinance = useIsFinance()
+  const isOccupancyManager = useIsOccupancyManager()
+  const canViewOccupancy = useCanViewOccupancy()
+  const canViewArrears = useCanViewArrears()
 
   if (loading)    return <PageLoader/>
   if (!signedIn)  return <Navigate to="/login" replace/>
-  if (requireRevenueAccess && !(isStaff || isFinance)) return <Navigate to="/dashboard" replace/>
+  if (requireOccupancyAccess && !canViewOccupancy) return <Navigate to={roleHome(profile?.role)} replace/>
+  if (requireArrearsAccess && !canViewArrears) return <Navigate to={roleHome(profile?.role)} replace/>
+  if (requireNonOccupancy && isOccupancyManager) return <Navigate to="/occupancy" replace/>
+  if (requireRevenueAccess && !(isStaff || isFinance)) return <Navigate to={roleHome(profile?.role)} replace/>
   if (requireNonFinance && isFinance) return <Navigate to="/revenue" replace/>
   if (requireManager && !isManager) return <Navigate to="/dashboard" replace/>
   if (requireStaff   && !isStaff)   return <Navigate to="/dashboard" replace/>
@@ -44,7 +67,7 @@ function ProtectedRoute({
 
 function DefaultRoute() {
   const { profile } = useAuth()
-  return <Navigate to={profile?.role === 'finance' ? '/revenue' : '/dashboard'} replace/>
+  return <Navigate to={roleHome(profile?.role)} replace/>
 }
 
 export default function App() {
@@ -57,19 +80,21 @@ export default function App() {
         {/* Protected — all authenticated users */}
         <Route element={<Layout/>}>
           <Route index element={<DefaultRoute/>}/>
-          <Route path="/dashboard"   element={<ProtectedRoute element={<Dashboard/>} requireNonFinance/>}/>
-          <Route path="/new-request" element={<ProtectedRoute element={<NewRequest/>} requireNonFinance/>}/>
+          <Route path="/dashboard"   element={<ProtectedRoute element={<Dashboard/>} requireNonFinance requireNonOccupancy/>}/>
+          <Route path="/new-request" element={<ProtectedRoute element={<NewRequest/>} requireNonFinance requireNonOccupancy/>}/>
 
           {/* Office staff + managers */}
-          <Route path="/log"    element={<ProtectedRoute element={<MasterLog/>}  requireStaff/>}/>
-          <Route path="/report" element={<ProtectedRoute element={<ReportView/>} requireStaff/>}/>
-          <Route path="/revenue"element={<ProtectedRoute element={<Revenue/>} requireRevenueAccess/>}/>
+          <Route path="/log"    element={<ProtectedRoute element={<MasterLog/>}  requireStaff requireNonOccupancy/>}/>
+          <Route path="/report" element={<ProtectedRoute element={<ReportView/>} requireStaff requireNonOccupancy/>}/>
+          <Route path="/revenue"element={<ProtectedRoute element={<Revenue/>} requireRevenueAccess requireNonOccupancy/>}/>
 
           {/* Managers only */}
-          <Route path="/estates"  element={<ProtectedRoute element={<Estates/>}  requireManager/>}/>
-          <Route path="/settings" element={<ProtectedRoute element={<Settings/>} requireManager/>}/>
-          <Route path="/users"    element={<ProtectedRoute element={<Users/>}    requireManager/>}/>
-          <Route path="/activity" element={<ProtectedRoute element={<ActivityLog/>} requireManager/>}/>
+          <Route path="/estates"  element={<ProtectedRoute element={<Estates/>}  requireManager requireNonOccupancy/>}/>
+          <Route path="/settings" element={<ProtectedRoute element={<Settings/>} requireManager requireNonOccupancy/>}/>
+          <Route path="/users"    element={<ProtectedRoute element={<Users/>}    requireManager requireNonOccupancy/>}/>
+          <Route path="/activity" element={<ProtectedRoute element={<ActivityLog/>} requireManager requireNonOccupancy/>}/>
+          <Route path="/occupancy" element={<ProtectedRoute element={<Occupancy/>} requireOccupancyAccess/>}/>
+          <Route path="/arrears"   element={<ProtectedRoute element={<Arrears/>} requireArrearsAccess/>}/>
         </Route>
 
         {/* Fallback */}

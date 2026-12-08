@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, PlusCircle, Database, CalendarRange,
-  Building2, TrendingUp, Settings, Users, LogOut, Moon, Sun, X, ClipboardList
+  Building2, TrendingUp, Settings, Users, LogOut, Moon, Sun, X, ClipboardList, Wallet
 } from 'lucide-react'
 import { signOut } from '@/lib/api'
-import { useAuth, useIsFinance, useIsManager, useIsStaffOrAbove } from '@/context/AuthContext'
+import {
+  useAuth, useCanViewArrears, useCanViewOccupancy, useIsFinance,
+  useIsManager, useIsOccupancyManager, useIsStaffOrAbove,
+} from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
 import { BrandLogo } from '@/components/ui/BrandLogo'
 
@@ -14,6 +17,7 @@ const ROLE_LABELS: Record<string, string> = {
   office_staff:  'Office Staff',
   manager:       'Manager',
   finance:       'Finance',
+  occupancy_manager: 'Occupancy Manager',
 }
 
 interface NavItem {
@@ -22,6 +26,8 @@ interface NavItem {
   icon:  React.ReactNode
   staffOnly?:   boolean
   managerOnly?: boolean
+  managerOrOccupancy?: boolean
+  managerOrFinance?: boolean
 }
 
 const NAV: NavItem[] = [
@@ -30,6 +36,8 @@ const NAV: NavItem[] = [
   { to: '/log',         label: 'Master Log',     icon: <Database size={18}/>,     staffOnly: true },
   { to: '/report',      label: 'Report View',    icon: <CalendarRange size={18}/>, staffOnly: true },
   { to: '/revenue',     label: 'Rent Collected', icon: <TrendingUp size={18}/>,   staffOnly: true },
+  { to: '/occupancy',   label: 'Occupancy',      icon: <Building2 size={18}/>,    managerOrOccupancy: true },
+  { to: '/arrears',     label: 'Arrears',        icon: <Wallet size={18}/>,       managerOrFinance: true },
   { to: '/estates',     label: 'Properties',     icon: <Building2 size={18}/>,    managerOnly: true },
   { to: '/settings',    label: 'Settings',       icon: <Settings size={18}/>,     managerOnly: true },
   { to: '/users',       label: 'Users',          icon: <Users size={18}/>,        managerOnly: true },
@@ -41,6 +49,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const isManager   = useIsManager()
   const isStaff     = useIsStaffOrAbove()
   const isFinance   = useIsFinance()
+  const isOccupancyManager = useIsOccupancyManager()
+  const canViewOccupancy = useCanViewOccupancy()
+  const canViewArrears = useCanViewArrears()
   const navigate    = useNavigate()
   const [darkMode, setDarkMode] = useState(() => {
     try {
@@ -66,6 +77,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   }
 
   const visibleNav = NAV.filter(item => {
+    if (isOccupancyManager) return item.to === '/occupancy'
+    if (item.managerOrOccupancy) return canViewOccupancy
+    if (item.managerOrFinance) return canViewArrears
     if (item.managerOnly) return isManager
     if (item.to === '/revenue') return isStaff || isFinance
     if (item.staffOnly)   return isStaff

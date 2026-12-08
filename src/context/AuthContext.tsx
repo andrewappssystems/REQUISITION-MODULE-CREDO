@@ -73,3 +73,18 @@ export function useIsFinance() {
   const { profile } = useAuth()
   return profile?.role === 'finance'
 }
+
+export function useIsOccupancyManager() {
+  const { profile } = useAuth()
+  return profile?.role === 'occupancy_manager'
+}
+
+export function useCanViewOccupancy() {
+  const { profile } = useAuth()
+  return profile?.role === 'manager' || profile?.role === 'occupancy_manager'
+}
+
+export function useCanViewArrears() {
+  const { profile } = useAuth()
+  return profile?.role === 'manager' || profile?.role === 'finance'
+}

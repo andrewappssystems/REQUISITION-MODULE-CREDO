@@ -11,7 +11,7 @@ if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
 const admin = createClient(supabaseUrl, serviceRoleKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 })
-const roles = ['field_officer', 'office_staff', 'manager', 'finance'] as const
+const roles = ['field_officer', 'office_staff', 'manager', 'finance', 'occupancy_manager'] as const
 
 function respond(request: Request, body: Record<string, string>, status = 200) {
   return new Response(JSON.stringify(body), {
