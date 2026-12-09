@@ -73,6 +73,98 @@ export interface OccupancyPage<T> {
   count: number
 }
 
+export type ArrearsColour = 'red' | 'amber' | 'green' | 'blue'
+
+export interface ArrearsTenant {
+  estate_id: string
+  estate_name: string
+  unit_id: string
+  unit_label: string
+  tenancy_id: string
+  tenant_id: string
+  tenant_name: string
+  phone: string | null
+  monthly_rent: number
+  rent_due_day: number
+  is_vacated: boolean
+  opening_amount: number
+  opening_as_of: string | null
+  charges_total: number
+  payments_total: number
+  balance: number
+  months_behind: number
+  latest_due_date: string
+  paid_till: string
+  status_colour: ArrearsColour
+}
+
+export interface ArrearsFilters {
+  page: number
+  pageSize?: number
+  search?: string
+  estateId?: string
+  colour?: ArrearsColour | ''
+  showVacated?: boolean
+}
+
+export interface ArrearsPage<T> {
+  rows: T[]
+  count: number
+}
+
+export interface ArrearsSummary {
+  outstanding: number
+  tenantsInArrears: number
+  tenantsThreeMonthsBehind: number
+}
+
+export interface ArrearsFollowup {
+  id: string
+  tenancy_id: string
+  followed_up_on: string
+  by_name: string | null
+  note: string | null
+  promise_date: string | null
+  promise_amount: number | null
+  estate_id: string
+  estate_name: string
+  unit_label: string
+  tenant_name: string
+}
+
+export interface ArrearsLedgerEntry {
+  id: string
+  date: string
+  kind: 'opening' | 'charge' | 'payment'
+  description: string
+  amount: number
+  balance: number
+  note: string | null
+  deletable: boolean
+}
+
+export interface ArrearsTenantDetail {
+  ledger: ArrearsLedgerEntry[]
+  followups: ArrearsFollowup[]
+}
+
+export interface ArrearsEnforcement {
+  estate_id: string
+  estate_name: string
+  tenants_in_arrears: number
+  total_positive_balance: number
+  agent_name: string | null
+  worst_months_behind: number
+}
+
+export interface EstatePaymentTotal {
+  estate_id: string
+  estate_name: string
+  tenant_payments_total: number
+  rent_collected_logged: number
+  difference: number
+}
+
 export type OccupancyStatusFilter = 'all' | 'occupied' | 'vacant'
 
 export interface OccupancyUnitFilters {

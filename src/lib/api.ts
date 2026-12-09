@@ -3,6 +3,7 @@
 // The rest of the app only imports from here, never supabase directly
 // ============================================================
 import { supabase } from './supabase'
+import { format, subMonths } from 'date-fns'
 import { getWeekLabel, genReqCode } from './utils'
 import type {
   Requisition, RequisitionInput, Estate, Category,
@@ -12,7 +13,9 @@ import type {
   OccupancyOnboardingRecord, OccupancyPage, OccupancyTenantEditInput,
   OccupancyUnit, OccupancyUnitFilters, OccupancyUnitInput,
   OccupancyMoveInInput, SecurityDeposit, SecurityDepositInput,
-  UnitRenovation, UnitRenovationInput,
+  UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
+  ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
+  ArrearsTenantDetail, ArrearsEnforcement, EstatePaymentTotal,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -522,6 +525,382 @@ export async function updateUnitRenovation(
 ): Promise<void> {
   const { error } = await supabase.from('unit_renovations').update(input).eq('id', id)
   if (error) throw error
+}
+
+// ── Arrears ───────────────────────────────────────────────────
+
+export async function generateRentCharges(): Promise<number> {
+  const { data, error } = await supabase.rpc('generate_rent_charges')
+  if (error) throw error
+  return Number(data ?? 0)
+}
+
+export async function getArrearsPage(filters: ArrearsFilters): Promise<ArrearsPage<ArrearsTenant>> {
+  const pageSize = filters.pageSize ?? 25
+  let query = supabase
+    .from('v_tenancy_arrears')
+    .select('*', { count: 'exact' })
+
+  if (filters.colour !== 'green' && filters.colour !== 'blue') query = query.gt('balance', 0)
+  if (!filters.showVacated || filters.colour === 'green' || filters.colour === 'blue') {
+    query = query.eq('is_vacated', false)
+  }
+  if (filters.estateId) query = query.eq('estate_id', filters.estateId)
+  if (filters.colour) query = query.eq('status_colour', filters.colour)
+  if (filters.search) {
+    const search = filters.search.replace(/[\\,%()"]/g, '\\$&')
+    query = query.or([
+      `tenant_name.ilike.%${search}%`,
+      `phone.ilike.%${search}%`,
+      `unit_label.ilike.%${search}%`,
+      `estate_name.ilike.%${search}%`,
+    ].join(','))
+  }
+
+  const from = (filters.page - 1) * pageSize
+  const { data, count, error } = await query
+    .order('estate_name')
+    .order('unit_label')
+    .range(from, from + pageSize - 1)
+  if (error) throw error
+  return { rows: (data ?? []) as ArrearsTenant[], count: count ?? 0 }
+}
+
+export async function getArrearsEstateSubtotals(filters: ArrearsFilters): Promise<Array<{
+  estate_id: string
+  estate_name: string
+  subtotal: number
+  tenant_count: number
+}>> {
+  const { data, error } = await supabase.rpc('arrears_estate_subtotals', {
+    p_search: filters.search?.replace(/[\\%_]/g, '\\$&') || null,
+    p_estate_id: filters.estateId || null,
+    p_colour: filters.colour || null,
+    p_show_vacated: !!filters.showVacated,
+  })
+  if (error) throw error
+  return (data ?? []).map((row: {
+    estate_id: string
+    estate_name: string
+    subtotal: number
+    tenant_count: number
+  }) => ({
+    ...row,
+    subtotal: Number(row.subtotal),
+    tenant_count: Number(row.tenant_count),
+  }))
+}
+
+export async function getArrearsSummary(): Promise<ArrearsSummary> {
+  const { data, error } = await supabase
+    .from('v_tenancy_arrears')
+    .select('balance, months_behind')
+    .gt('balance', 0)
+    .eq('is_vacated', false)
+  if (error) throw error
+  const rows = data ?? []
+  return {
+    outstanding: rows.reduce((total, row) => total + Number(row.balance), 0),
+    tenantsInArrears: rows.length,
+    tenantsThreeMonthsBehind: rows.filter(row => Number(row.months_behind) >= 3).length,
+  }
+}
+
+export async function getArrearsTenantDetail(tenancyId: string): Promise<ArrearsTenantDetail> {
+  const { data: tenant, error: tenantError } = await supabase
+    .from('v_tenancy_arrears')
+    .select('opening_amount, opening_as_of')
+    .eq('tenancy_id', tenancyId)
+    .single()
+  if (tenantError) throw tenantError
+
+  const [chargesResult, paymentsResult, followupsResult] = await Promise.all([
+    supabase.from('rent_charges')
+      .select('id, due_date, amount, note')
+      .eq('tenancy_id', tenancyId)
+      .order('due_date'),
+    supabase.from('rent_payments')
+      .select('id, paid_on, amount, method, reference, notes')
+      .eq('tenancy_id', tenancyId)
+      .order('paid_on'),
+    supabase.from('arrears_followups')
+      .select('id, tenancy_id, followed_up_on, by_name, note, promise_date, promise_amount')
+      .eq('tenancy_id', tenancyId)
+      .order('followed_up_on', { ascending: false }),
+  ])
+  if (chargesResult.error) throw chargesResult.error
+  if (paymentsResult.error) throw paymentsResult.error
+  if (followupsResult.error) throw followupsResult.error
+
+  const openingAmount = Number(tenant.opening_amount ?? 0)
+  const openingDate = tenant.opening_as_of as string | null
+  const events: Array<{
+    id: string
+    date: string
+    kind: 'opening' | 'charge' | 'payment'
+    description: string
+    amount: number
+    note: string | null
+    deletable: boolean
+  }> = []
+
+  if (openingDate) {
+    events.push({
+      id: `opening-${tenancyId}`,
+      date: openingDate,
+      kind: 'opening',
+      description: 'Opening balance',
+      amount: openingAmount,
+      note: null,
+      deletable: false,
+    })
+  }
+  for (const charge of chargesResult.data ?? []) {
+    if (openingDate && charge.due_date <= openingDate) continue
+    events.push({
+      id: charge.id,
+      date: charge.due_date,
+      kind: 'charge',
+      description: Number(charge.amount) < 0 ? 'Adjustment' : 'Rent charge',
+      amount: Number(charge.amount),
+      note: charge.note,
+      deletable: Number(charge.amount) < 0,
+    })
+  }
+  for (const payment of paymentsResult.data ?? []) {
+    if (openingDate && payment.paid_on <= openingDate) continue
+    events.push({
+      id: payment.id,
+      date: payment.paid_on,
+      kind: 'payment',
+      description: `Payment${payment.method ? ` — ${payment.method}` : ''}`,
+      amount: -Number(payment.amount),
+      note: payment.reference || payment.notes,
+      deletable: false,
+    })
+  }
+  events.sort((a, b) => a.date.localeCompare(b.date) ||
+    (a.kind === 'opening' ? -1 : b.kind === 'opening' ? 1 : a.kind.localeCompare(b.kind)))
+
+  let balance = 0
+  const ledger = events.map(event => {
+    balance += event.amount
+    return { ...event, balance }
+  })
+
+  return {
+    ledger,
+    followups: (followupsResult.data ?? []).map(row => ({
+      ...row,
+      estate_id: '',
+      estate_name: '',
+      unit_label: '',
+      tenant_name: '',
+    })) as ArrearsFollowup[],
+  }
+}
+
+export async function getArrearsFollowups(filters: {
+  estateId?: string
+  from?: string
+  to?: string
+  promisesDue?: boolean
+} = {}): Promise<ArrearsFollowup[]> {
+  let query = supabase
+    .from('arrears_followups')
+    .select(`
+      id, tenancy_id, followed_up_on, by_name, note, promise_date, promise_amount,
+      tenancies!inner(
+        units!inner(unit_label, estate_id, estates!inner(id, name)),
+        tenants!inner(full_name)
+      )
+    `)
+    .order('followed_up_on', { ascending: false })
+    .limit(250)
+
+  if (filters.estateId) query = query.eq('tenancies.units.estate_id', filters.estateId)
+  if (filters.from) query = query.gte('followed_up_on', filters.from)
+  if (filters.to) query = query.lte('followed_up_on', filters.to)
+  if (filters.promisesDue) {
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    query = query.not('promise_date', 'is', null).lte('promise_date', today)
+  }
+
+  const { data, error } = await query
+  if (error) throw error
+  return (data ?? []).map((row: any) => ({
+    id: row.id,
+    tenancy_id: row.tenancy_id,
+    followed_up_on: row.followed_up_on,
+    by_name: row.by_name,
+    note: row.note,
+    promise_date: row.promise_date,
+    promise_amount: row.promise_amount === null ? null : Number(row.promise_amount),
+    estate_id: row.tenancies.units.estate_id,
+    estate_name: row.tenancies.units.estates.name,
+    unit_label: row.tenancies.units.unit_label,
+    tenant_name: row.tenancies.tenants.full_name,
+  })) as ArrearsFollowup[]
+}
+
+export async function getArrearsTenancyOptions(): Promise<ArrearsTenant[]> {
+  const { data, error } = await supabase
+    .from('v_tenancy_arrears')
+    .select('*')
+    .gt('balance', 0)
+    .eq('is_vacated', false)
+    .order('tenant_name')
+    .limit(1000)
+  if (error) throw error
+  return (data ?? []) as ArrearsTenant[]
+}
+
+export async function createArrearsFollowup(input: {
+  tenancy_id: string
+  followed_up_on: string
+  by_name: string
+  note: string
+  promise_date: string | null
+  promise_amount: number | null
+  created_by: string | null
+}): Promise<void> {
+  const { error } = await supabase.from('arrears_followups').insert({
+    ...input,
+    by_name: input.by_name.trim(),
+    note: input.note.trim(),
+  })
+  if (error) throw error
+}
+
+export async function createRentPayment(input: {
+  tenancy_id: string
+  amount: number
+  paid_on: string
+  method: string | null
+  reference: string | null
+  notes: string | null
+  entered_by: string
+}, fallbackTenant: ArrearsTenant): Promise<{
+  tenant: ArrearsTenant
+  refreshed: boolean
+  refreshError?: string
+}> {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('Payment amount must be greater than zero.')
+  }
+  const { error } = await supabase.from('rent_payments').insert(input)
+  if (error) throw error
+  const { data, error: refreshError } = await supabase
+    .from('v_tenancy_arrears')
+    .select('*')
+    .eq('tenancy_id', input.tenancy_id)
+    .maybeSingle()
+  if (data) return { tenant: data as ArrearsTenant, refreshed: true }
+  const updatedBalance = Number(fallbackTenant.balance) - input.amount
+  const monthsBehind = fallbackTenant.monthly_rent > 0
+    ? Math.ceil(updatedBalance / fallbackTenant.monthly_rent)
+    : 0
+  const paidTill = format(
+    subMonths(new Date(`${fallbackTenant.latest_due_date}T00:00:00`), monthsBehind),
+    'yyyy-MM-dd'
+  )
+  const updatedTenant = {
+    ...fallbackTenant,
+    balance: updatedBalance,
+    months_behind: monthsBehind,
+    status_colour: monthsBehind >= 3 ? 'red' as const
+      : monthsBehind >= 1 ? 'amber' as const
+        : monthsBehind === 0 ? 'green' as const : 'blue' as const,
+    paid_till: paidTill,
+  }
+  if (refreshError) {
+    return { tenant: updatedTenant, refreshed: false, refreshError: refreshError.message }
+  }
+  return { tenant: updatedTenant, refreshed: true }
+}
+
+export async function createArrearsAdjustment(input: {
+  tenancy_id: string
+  due_date: string
+  amount: number
+  note: string
+}): Promise<void> {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('Adjustment amount must be greater than zero.')
+  }
+  if (!input.note.trim()) throw new Error('A note is required for an adjustment.')
+  const { error } = await supabase.from('rent_charges').insert({
+    tenancy_id: input.tenancy_id,
+    due_date: input.due_date,
+    amount: -input.amount,
+    note: input.note.trim(),
+  })
+  if (error) throw error
+}
+
+export async function deleteArrearsAdjustment(id: string): Promise<void> {
+  const { error } = await supabase
+    .from('rent_charges')
+    .delete()
+    .eq('id', id)
+    .lt('amount', 0)
+  if (error) throw error
+}
+
+export async function getArrearsEnforcement(): Promise<ArrearsEnforcement[]> {
+  const [estatesResult, tenancyResult] = await Promise.all([
+    supabase.from('v_estate_arrears')
+      .select('estate_id, estate_name, tenants_in_arrears, total_positive_balance, agent_name')
+      .gt('tenants_in_arrears', 0)
+      .order('estate_name'),
+    supabase.from('v_tenancy_arrears')
+      .select('estate_id, months_behind')
+      .gt('balance', 0)
+      .gte('months_behind', 1),
+  ])
+  if (estatesResult.error) throw estatesResult.error
+  if (tenancyResult.error) throw tenancyResult.error
+  const worstByEstate = new Map<string, number>()
+  for (const row of tenancyResult.data ?? []) {
+    worstByEstate.set(row.estate_id, Math.max(
+      worstByEstate.get(row.estate_id) ?? 0,
+      Number(row.months_behind)
+    ))
+  }
+  return (estatesResult.data ?? []).map(row => ({
+    ...row,
+    tenants_in_arrears: Number(row.tenants_in_arrears),
+    total_positive_balance: Number(row.total_positive_balance),
+    worst_months_behind: worstByEstate.get(row.estate_id) ?? 0,
+  })) as ArrearsEnforcement[]
+}
+
+export async function saveCollectionAgent(estateId: string, agentName: string): Promise<void> {
+  const { error } = await supabase.from('estate_enforcement').upsert({
+    estate_id: estateId,
+    agent_name: agentName.trim() || null,
+  })
+  if (error) throw error
+}
+
+export async function getEstatePaymentTotals(from: string, to: string): Promise<EstatePaymentTotal[]> {
+  const [totalsResult, estatesResult] = await Promise.all([
+    supabase.rpc('estate_payment_totals', { p_from: from, p_to: to }),
+    supabase.from('v_estate_arrears').select('estate_id, estate_name'),
+  ])
+  if (totalsResult.error) throw totalsResult.error
+  if (estatesResult.error) throw estatesResult.error
+  const nameById = new Map((estatesResult.data ?? []).map((row: { estate_id: string; estate_name: string }) =>
+    [row.estate_id, row.estate_name]
+  ))
+  return (totalsResult.data ?? []).map((row: Omit<EstatePaymentTotal, 'estate_name'>) => ({
+    ...row,
+    estate_name: nameById.get(row.estate_id) ?? row.estate_id,
+    tenant_payments_total: Number(row.tenant_payments_total),
+    rent_collected_logged: Number(row.rent_collected_logged),
+    difference: Number(row.difference),
+  })) as EstatePaymentTotal[]
 }
 
 // ── Dashboard ─────────────────────────────────────────────────
