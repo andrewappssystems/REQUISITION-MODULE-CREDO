@@ -10,12 +10,14 @@ import type {
   PaymentMethod, RevenueInput, RevenueEntry,
   DashboardKPIs, ReportEstate, Profile, UserRole, AppAuditEvent,
   OccupancyEstateSummary, OccupancyMovement, OccupancyOnboardingInput,
-  OccupancyOnboardingRecord, OccupancyPage, OccupancyTenantEditInput,
+  OccupancyOnboardingRecord, OccupancyPage, OccupancyTenancyHistoryRecord,
+  OccupancyTenantEditInput,
   OccupancyUnit, OccupancyUnitFilters, OccupancyUnitInput,
   OccupancyMoveInInput, SecurityDeposit, SecurityDepositInput,
   UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
-  ArrearsTenantDetail, ArrearsEnforcement, EstatePaymentTotal,
+  ArrearsTenantDetail, ArrearsEnforcement, ArrearsOpeningPositionInput,
+  EstatePaymentTotal,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -393,6 +395,50 @@ export async function recordOccupancyMoveOut(id: string, date: string): Promise<
     .single()
   if (error) throw error
   if (!data) throw new Error('The open tenancy could not be found.')
+}
+
+export async function getOccupancyTenancyHistoryPage(
+  page: number,
+  pageSize = OCCUPANCY_PAGE_SIZE
+): Promise<OccupancyPage<OccupancyTenancyHistoryRecord>> {
+  const { from, to } = occupancyPageRange(page, pageSize)
+  const { data, error, count } = await supabase
+    .from('tenancies')
+    .select(`
+      id, move_in_date, move_out_date, monthly_rent, rent_due_day,
+      unit:units!inner(unit_label, estate:estates!inner(name)),
+      tenant:tenants!inner(full_name, phone)
+    `, { count: 'exact' })
+    .not('move_out_date', 'is', null)
+    .order('move_out_date', { ascending: false })
+    .order('id', { ascending: false })
+    .range(from, to)
+  if (error) throw error
+
+  const rows: OccupancyTenancyHistoryRecord[] = (data ?? []).map((row: any) => ({
+    tenancy_id: row.id,
+    estate_name: row.unit.estate.name,
+    unit_label: row.unit.unit_label,
+    tenant_name: row.tenant.full_name,
+    phone: row.tenant.phone,
+    monthly_rent: Number(row.monthly_rent),
+    rent_due_day: row.rent_due_day,
+    move_in_date: row.move_in_date,
+    move_out_date: row.move_out_date,
+  }))
+  return { rows, count: count ?? 0 }
+}
+
+export async function updateOccupancyMoveOutDate(id: string, date: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('tenancies')
+    .update({ move_out_date: date })
+    .eq('id', id)
+    .not('move_out_date', 'is', null)
+    .select('id')
+    .single()
+  if (error) throw error
+  if (!data) throw new Error('The former tenancy could not be found.')
 }
 
 export async function getOccupancyOnboardingPage(
@@ -845,6 +891,24 @@ export async function deleteArrearsAdjustment(id: string): Promise<void> {
     .delete()
     .eq('id', id)
     .lt('amount', 0)
+  if (error) throw error
+}
+
+export async function updateArrearsOpeningPosition(
+  input: ArrearsOpeningPositionInput
+): Promise<void> {
+  if (!Number.isFinite(input.amount) || input.amount < 0) {
+    throw new Error('Opening balance must be zero or greater.')
+  }
+  if (!input.as_of) throw new Error('An opening balance date is required.')
+  const { error } = await supabase
+    .from('arrears_opening')
+    .upsert({
+      tenancy_id: input.tenancy_id,
+      as_of: input.as_of,
+      amount: input.amount,
+      paid_till_date: input.paid_till_date,
+    }, { onConflict: 'tenancy_id' })
   if (error) throw error
 }
 

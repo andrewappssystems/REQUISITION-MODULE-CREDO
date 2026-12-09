@@ -3,10 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input, Label, Textarea, FormField } from '@/components/ui/Input'
-import { getArrearsTenantDetail, createArrearsFollowup, createArrearsAdjustment, deleteArrearsAdjustment } from '@/lib/api'
+import {
+  getArrearsTenantDetail, createArrearsFollowup, createArrearsAdjustment,
+  deleteArrearsAdjustment, updateArrearsOpeningPosition,
+} from '@/lib/api'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
 import type { ArrearsTenant, Profile } from '@/types'
 import { ArrearsError, todayString } from './shared'
+
+const OPENING_AS_OF = '2026-12-31'
 
 export function TenantDetailDrawer({
   tenant, profile, onClose,
@@ -21,11 +26,25 @@ export function TenantDetailDrawer({
   const [followupNote, setFollowupNote] = useState('')
   const [promiseDate, setPromiseDate] = useState('')
   const [promiseAmount, setPromiseAmount] = useState('')
+  const [openingAmount, setOpeningAmount] = useState(String(tenant.opening_amount ?? 0))
+  const [openingPaidTill, setOpeningPaidTill] = useState(tenant.opening_paid_till_date ?? '')
   const [adjustmentDate, setAdjustmentDate] = useState(todayString())
   const [adjustmentAmount, setAdjustmentAmount] = useState('')
   const [adjustmentNote, setAdjustmentNote] = useState('')
   const [formError, setFormError] = useState<unknown>(null)
 
+  const openingMutation = useMutation({
+    mutationFn: () => updateArrearsOpeningPosition({
+      tenancy_id: tenant.tenancy_id,
+      as_of: OPENING_AS_OF,
+      amount: Number(openingAmount),
+      paid_till_date: openingPaidTill || null,
+    }),
+    onSuccess: async () => {
+      setFormError(null)
+      await queryClient.invalidateQueries({ queryKey: ['arrears'] })
+    },
+  })
   const detail = useQuery({
     queryKey: ['arrears', 'tenant', tenant.tenancy_id],
     queryFn: () => getArrearsTenantDetail(tenant.tenancy_id),
@@ -104,6 +123,20 @@ export function TenantDetailDrawer({
     }
   }
 
+  async function submitOpeningPosition(event: FormEvent) {
+    event.preventDefault()
+    setFormError(null)
+    if (!Number.isFinite(Number(openingAmount)) || Number(openingAmount) < 0) {
+      setFormError(new Error('Enter a valid opening balance.'))
+      return
+    }
+    try {
+      await openingMutation.mutateAsync()
+    } catch (error) {
+      setFormError(error)
+    }
+  }
+
   async function submitAdjustment(event: FormEvent) {
     event.preventDefault()
     setFormError(null)
@@ -150,6 +183,52 @@ export function TenantDetailDrawer({
               value={`${fmtCurrency(Number(tenant.opening_amount))}${tenant.opening_as_of ? ` as of ${fmtDate(tenant.opening_as_of)}` : ''}`}
             />
           </div>
+
+          {(profile?.role === 'finance' || profile?.role === 'manager') && (
+            <details className="rounded-lg border border-gray-200">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-800">
+                Edit opening balance and paid-till date
+              </summary>
+              <form onSubmit={submitOpeningPosition} className="grid gap-3 border-t border-gray-100 p-4 sm:grid-cols-2">
+                <p className="text-sm text-gray-600 sm:col-span-2">
+                  Enter the starting position as of 31 December 2026. This is a baseline, not a recorded payment;
+                  payments and charges from 1 January 2027 onward are recorded separately.
+                </p>
+                <p className="self-center text-sm text-gray-700">
+                  Opening date: <strong>31 Dec 2026</strong>
+                </p>
+                <FormField>
+                  <Label required htmlFor="opening-amount">Opening balance (UGX)</Label>
+                  <Input
+                    id="opening-amount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={openingAmount}
+                    onChange={event => setOpeningAmount(event.target.value)}
+                    required
+                  />
+                </FormField>
+                <FormField>
+                  <Label htmlFor="opening-paid-till">Paid till (optional)</Label>
+                  <Input
+                    id="opening-paid-till"
+                    type="date"
+                    value={openingPaidTill}
+                    onChange={event => setOpeningPaidTill(event.target.value)}
+                  />
+                </FormField>
+                <div className="flex items-end justify-end">
+                  <Button type="submit" disabled={openingMutation.isPending || openingAmount === ''}>
+                    {openingMutation.isPending ? 'Saving…' : 'Save opening position'}
+                  </Button>
+                </div>
+                <div className="sm:col-span-2">
+                  <ArrearsError error={formError ?? openingMutation.error}/>
+                </div>
+              </form>
+            </details>
+          )}
 
           <section>
             <h3 className="mb-2 text-sm font-semibold text-gray-900">Ledger</h3>

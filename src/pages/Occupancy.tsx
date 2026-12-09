@@ -5,11 +5,13 @@ import { OverviewTab } from './occupancy/OverviewTab'
 import { RenovationsTab } from './occupancy/RenovationsTab'
 import { SecurityDepositsTab } from './occupancy/SecurityDepositsTab'
 import { TenantRollTab } from './occupancy/TenantRollTab'
+import { TenancyHistoryTab } from './occupancy/TenancyHistoryTab'
 import { VacantUnitsTab } from './occupancy/VacantUnitsTab'
 
 const TABS = [
   { id: 'overview', label: 'Overview', component: OverviewTab },
   { id: 'tenants', label: 'Tenant roll', component: TenantRollTab },
+  { id: 'history', label: 'Former tenancies', component: TenancyHistoryTab },
   { id: 'vacant', label: 'Vacant units', component: VacantUnitsTab },
   { id: 'onboarding', label: 'Onboarding', component: OnboardingTab },
   { id: 'deposits', label: 'Security deposits', component: SecurityDepositsTab },

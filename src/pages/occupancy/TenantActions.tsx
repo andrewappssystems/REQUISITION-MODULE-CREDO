@@ -4,7 +4,8 @@ import { Input, Label, FormField, Textarea } from '@/components/ui/Input'
 import type { Estate, OccupancyUnit, OccupancyUnitInput } from '@/types'
 import {
   useCreateOccupancyUnit, useMoveInOccupancyTenant,
-  useRecordOccupancyMoveOut, useUpdateOccupancyTenant, useUpdateOccupancyUnit,
+  useRecordOccupancyMoveOut, useUpdateOccupancyMoveOutDate,
+  useUpdateOccupancyTenant, useUpdateOccupancyUnit,
 } from '@/hooks/useOccupancy'
 import { OccupancyError, OccupancyModal, localDateString } from './shared'
 
@@ -315,6 +316,63 @@ export function MoveOutModal({ unit, onClose }: { unit: OccupancyUnit; onClose: 
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="danger" disabled={mutation.isPending || !date || !unit.tenancy_id}>
             {mutation.isPending ? 'Saving…' : 'Record move-out'}
+          </Button>
+        </div>
+      </form>
+    </OccupancyModal>
+  )
+}
+
+export function EditMoveOutDateModal({
+  tenancyId, tenantName, unitLabel, moveInDate, moveOutDate, onClose,
+}: {
+  tenancyId: string
+  tenantName: string
+  unitLabel: string
+  moveInDate: string | null
+  moveOutDate: string
+  onClose: () => void
+}) {
+  const mutation = useUpdateOccupancyMoveOutDate()
+  const [date, setDate] = useState(moveOutDate)
+  const [error, setError] = useState<string | null>(null)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setError(null)
+    if (!date) {
+      setError('Move-out date is required.')
+      return
+    }
+    if (moveInDate && date < moveInDate) {
+      setError('Move-out date cannot be before the move-in date.')
+      return
+    }
+    mutation.mutate({ id: tenancyId, date }, { onSuccess: onClose })
+  }
+
+  return (
+    <OccupancyModal title={`Edit move-out date: ${tenantName}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <OccupancyError error={error ?? mutation.error}/>
+        <p className="text-sm text-gray-600">
+          Correct the tenancy record for {unitLabel}. This does not change the rent ledger.
+        </p>
+        <FormField>
+          <Label htmlFor="edit-move-out-date" required>Move-out date</Label>
+          <Input
+            id="edit-move-out-date"
+            type="date"
+            min={moveInDate ?? undefined}
+            value={date}
+            onChange={event => setDate(event.target.value)}
+            required
+          />
+        </FormField>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={mutation.isPending || !date}>
+            {mutation.isPending ? 'Saving…' : 'Save date'}
           </Button>
         </div>
       </form>

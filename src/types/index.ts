@@ -68,6 +68,18 @@ export interface OccupancyUnit {
   tenancy_notes: string | null
 }
 
+export interface OccupancyTenancyHistoryRecord {
+  tenancy_id: string
+  estate_name: string
+  unit_label: string
+  tenant_name: string
+  phone: string | null
+  monthly_rent: number
+  rent_due_day: number
+  move_in_date: string | null
+  move_out_date: string
+}
+
 export interface OccupancyPage<T> {
   rows: T[]
   count: number
@@ -96,6 +108,14 @@ export interface ArrearsTenant {
   latest_due_date: string
   paid_till: string
   status_colour: ArrearsColour
+  opening_paid_till_date: string | null
+}
+
+export interface ArrearsOpeningPositionInput {
+  tenancy_id: string
+  as_of: string
+  amount: number
+  paid_till_date: string | null
 }
 
 export interface ArrearsFilters {

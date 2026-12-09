@@ -162,6 +162,57 @@ Either:
 
 ---
 
+## Initial occupancy import (1 January 2027)
+
+The occupancy import requires the occupancy schema from migrations 013 and
+015. The finance opening-position form also requires migration 018, which
+depends on the arrears schema from 014. Confirm the remote schema and migration
+history before applying pending SQL; do not blindly push the whole migration
+backlog to a project whose CLI history is incomplete.
+
+The one-time import reads the current occupancy workbook and updates units,
+tenants, onboarding details, security deposits, and renovation records. It
+matches existing estates only and will stop before writing if a workbook
+estate has no match. It never creates an estate.
+
+Run a dry run first, with the project URL and service-role key set only in the
+local PowerShell session:
+
+```powershell
+$env:SUPABASE_URL = "https://your-project-ref.supabase.co"
+$env:SUPABASE_SERVICE_ROLE_KEY = "your-service-role-key"
+node scripts\import-december-2026.mjs --occupancy .\OCCUPANCY_DEPARTMENT.xlsx --config .\estate-aliases.json
+```
+
+The optional JSON config maps names from the workbook to existing estate names:
+
+```json
+{
+  "estateAliases": {
+    "name as written in the workbook": "existing estate name in the app"
+  }
+}
+```
+
+Review every CSV under `import-report`, especially `estates.csv`,
+`units.csv`, and `issues-to-review.csv`. Fix unmatched estate names by adding
+aliases and repeat the dry run. The workbook's rent due day defaults to the
+1st when it is not present; verify and correct due days in Occupancy before
+rent charging starts.
+
+Only add `--commit` after the estate matches and blocking issues are resolved.
+Use the same workbook and config if retrying a partial run; rows use stable IDs
+or unique unit keys so the same import can be retried. The script does not
+import the arrears workbook, old balances, historical payments, follow-ups, or
+paid-till dates. Finance enters each opening balance and optional paid-till
+date in Arrears as of 31 December 2026. Scheduled rent charging starts on
+1 January 2027.
+
+The import uses the service-role key, which bypasses database row-level
+security. Never put it in `.env`, source control, or frontend/Vercel settings.
+
+---
+
 ## Inviting team members
 
 Managers can add a user directly from the app's **Users** page by entering the

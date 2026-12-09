@@ -2,9 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createOccupancyUnit, createSecurityDeposit, createUnitRenovation,
   getOccupancyMovement, getOccupancyOverview, getOccupancyOnboardingPage,
-  getOccupancyUnitsPage, getSecurityDepositStatuses, getSecurityDepositsPage,
+  getOccupancyTenancyHistoryPage, getOccupancyUnitsPage,
+  getSecurityDepositStatuses, getSecurityDepositsPage,
   getUnitRenovationsPage, getVacantOccupancyUnitsPage,
-  moveInOccupancyTenant, recordOccupancyMoveOut, updateOccupancyOnboarding,
+  moveInOccupancyTenant, recordOccupancyMoveOut, updateOccupancyMoveOutDate,
+  updateOccupancyOnboarding,
   updateOccupancyTenant, updateOccupancyUnit, updateSecurityDeposit,
   updateUnitRenovation,
 } from '@/lib/api'
@@ -49,6 +51,14 @@ export function useOccupancyOnboardingPage(page: number) {
   return useQuery({
     queryKey: [...OCCUPANCY_QUERY_KEY, 'onboarding', page],
     queryFn: () => getOccupancyOnboardingPage(page, PAGE_SIZE),
+    staleTime: 15_000,
+  })
+}
+
+export function useOccupancyTenancyHistoryPage(page: number) {
+  return useQuery({
+    queryKey: [...OCCUPANCY_QUERY_KEY, 'tenancy-history', page],
+    queryFn: () => getOccupancyTenancyHistoryPage(page, PAGE_SIZE),
     staleTime: 15_000,
   })
 }
@@ -112,6 +122,12 @@ export function useUpdateOccupancyTenant() {
 export function useRecordOccupancyMoveOut() {
   return useOccupancyMutation((input: { id: string; date: string }) =>
     recordOccupancyMoveOut(input.id, input.date)
+  )
+}
+
+export function useUpdateOccupancyMoveOutDate() {
+  return useOccupancyMutation((input: { id: string; date: string }) =>
+    updateOccupancyMoveOutDate(input.id, input.date)
   )
 }
 
