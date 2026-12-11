@@ -345,7 +345,7 @@ export async function getVacantOccupancyUnitsPage(
 
 export async function createOccupancyUnit(input: OccupancyUnitInput): Promise<void> {
   const { error } = await supabase.from('units').insert(input)
-  if (error) throw error
+  if (error) throw occupancyUnitWriteError(error)
 }
 
 export async function updateOccupancyUnit(
@@ -353,7 +353,17 @@ export async function updateOccupancyUnit(
   input: Partial<Pick<OccupancyUnitInput, 'unit_label' | 'description' | 'listed_rent'>>
 ): Promise<void> {
   const { error } = await supabase.from('units').update(input).eq('id', id)
-  if (error) throw error
+  if (error) throw occupancyUnitWriteError(error)
+}
+
+function occupancyUnitWriteError(error: { code: string; message: string; details: string }) {
+  if (
+    error.code === '23505'
+    && `${error.message} ${error.details}`.includes('units_estate_id_unit_key_key')
+  ) {
+    return new Error('A unit with this label already exists in this estate. Choose a different label.')
+  }
+  return error
 }
 
 export async function moveInOccupancyTenant(input: OccupancyMoveInInput): Promise<string> {
