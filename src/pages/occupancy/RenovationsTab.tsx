@@ -5,6 +5,7 @@ import {
   useCreateUnitRenovation, useUnitRenovationsPage, useUpdateUnitRenovation,
 } from '@/hooks/useOccupancy'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea, Label, FormField } from '@/components/ui/Input'
 import { fmtDate } from '@/lib/utils'
@@ -158,7 +159,7 @@ export function RenovationsTab() {
           <EmptyState>No renovation records found.</EmptyState>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <ScrollTable>
               <table className="w-full min-w-[900px] text-sm">
                 <thead>
                   <tr className="bg-navy-600 text-white">
@@ -187,7 +188,7 @@ export function RenovationsTab() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollTable>
             <Pagination page={page} count={data.count} onChange={setPage}/>
           </>
         )}

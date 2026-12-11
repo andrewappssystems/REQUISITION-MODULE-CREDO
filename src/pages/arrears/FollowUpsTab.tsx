@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input, Label, Select, Textarea, FormField } from '@/components/ui/Input'
 import { TenantPicker } from '@/components/arrears/TenantPicker'
 import { useAuth } from '@/context/AuthContext'
@@ -105,7 +106,7 @@ export function FollowUpsTab() {
             {followups.isLoading ? <p className="p-6 text-center text-sm text-gray-500">Loading follow-ups…</p> : !followups.data?.length ? (
               <EmptyState>No follow-ups match these filters.</EmptyState>
             ) : (
-              <div className="overflow-x-auto">
+              <ScrollTable stickyColumns={2}>
                 <table className="w-full min-w-[850px] text-sm">
                   <thead><tr className="bg-navy-600 text-white">
                     {['Date', 'Estate', 'Unit', 'Tenant', 'Followed up by', 'Note', 'Promise date / amount'].map(label => (
@@ -129,7 +130,7 @@ export function FollowUpsTab() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollTable>
             )}
           </CardBody>
         </Card>

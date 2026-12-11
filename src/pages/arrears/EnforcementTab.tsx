@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input } from '@/components/ui/Input'
 import { getArrearsEnforcement, saveCollectionAgent } from '@/lib/api'
 import { fmtCurrency } from '@/lib/utils'
@@ -77,7 +78,8 @@ export function EnforcementTab() {
             <div className="border-b border-gray-100 px-5 py-3">
               <h2 className="text-sm font-semibold text-gray-900">{agentName}</h2>
             </div>
-            <CardBody className="overflow-x-auto p-0">
+            <CardBody className="p-0">
+              <ScrollTable>
               <table className="w-full min-w-[780px] text-sm">
                 <thead><tr className="bg-gray-50">
                   {['Estate', 'Collection agent', 'Tenants in arrears', 'Total owed', 'Worst months behind', ''].map(label => (
@@ -113,6 +115,7 @@ export function EnforcementTab() {
                   ))}
                 </tbody>
               </table>
+              </ScrollTable>
             </CardBody>
           </Card>
         ))

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
 import type { OccupancyTenancyHistoryRecord } from '@/types'
 import { useOccupancyTenancyHistoryPage } from '@/hooks/useOccupancy'
@@ -20,7 +21,8 @@ export function TenancyHistoryTab() {
       {isLoading ? <ListLoading/> : !data?.rows.length ? (
         <EmptyState>No former tenancies have been recorded.</EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200">
+        <>
+          <ScrollTable stickyColumns={2} className="rounded-lg border border-gray-200">
           <table className="w-full min-w-[900px] text-sm">
             <thead>
               <tr className="bg-navy-600 text-white">
@@ -58,8 +60,9 @@ export function TenancyHistoryTab() {
               ))}
             </tbody>
           </table>
+          </ScrollTable>
           <Pagination page={page} count={data.count} onChange={setPage}/>
-        </div>
+        </>
       )}
       {selected && (
         <EditMoveOutDateModal

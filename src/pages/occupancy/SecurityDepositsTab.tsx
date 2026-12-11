@@ -6,6 +6,7 @@ import {
   useSecurityDepositsPage, useUpdateSecurityDeposit,
 } from '@/hooks/useOccupancy'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea, Label, FormField } from '@/components/ui/Input'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
@@ -230,7 +231,7 @@ export function SecurityDepositsTab() {
           <EmptyState>No security deposits found.</EmptyState>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <ScrollTable stickyColumns={2}>
               <table className="w-full min-w-[1050px] text-sm">
                 <thead>
                   <tr className="bg-navy-600 text-white">
@@ -263,7 +264,7 @@ export function SecurityDepositsTab() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollTable>
             <Pagination page={page} count={data.count} onChange={setPage}/>
           </>
         )}

@@ -3,6 +3,7 @@ import { Plus, Pencil, Check, X } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getEstates, createEstate, updateEstate } from '@/lib/api'
 import { Card } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select, Label, FormField } from '@/components/ui/Input'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -83,7 +84,7 @@ export function Estates() {
 
       {isLoading ? <PageLoader/> : (
         <Card>
-          <div className="overflow-x-auto">
+          <ScrollTable>
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
@@ -145,7 +146,7 @@ export function Estates() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </Card>
       )}
     </div>

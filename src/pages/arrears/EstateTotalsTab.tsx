@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input, Label, FormField } from '@/components/ui/Input'
 import { getEstatePaymentTotals } from '@/lib/api'
 import { fmtCurrency } from '@/lib/utils'
@@ -48,7 +49,8 @@ export function EstateTotalsTab() {
             : totals.isLoading ? <p className="p-8 text-center text-sm text-gray-500">Loading estate reconciliation…</p> : !totals.data?.length ? (
           <EmptyState>No estate totals are available for this period.</EmptyState>
         ) : (
-          <CardBody className="overflow-x-auto p-0">
+          <CardBody className="p-0">
+            <ScrollTable>
             <table className="w-full min-w-[720px] text-sm">
               <thead><tr className="bg-navy-600 text-white">
                 {['Estate', 'Tenant payments', 'Rent collected logged', 'Difference'].map(label => (
@@ -70,6 +72,7 @@ export function EstateTotalsTab() {
                 ))}
               </tbody>
             </table>
+            </ScrollTable>
           </CardBody>
         )}
       </Card>

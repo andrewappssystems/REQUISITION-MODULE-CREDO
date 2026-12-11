@@ -3,6 +3,7 @@ import { Check, Pencil, X } from 'lucide-react'
 import { useEstates } from '@/hooks/useEstates'
 import { useUpdateOccupancyUnit, useVacantOccupancyUnitsPage } from '@/hooks/useOccupancy'
 import { Card } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import { fmtCurrency } from '@/lib/utils'
@@ -66,7 +67,7 @@ export function VacantUnitsTab() {
           <EmptyState>No vacant units found.</EmptyState>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <ScrollTable>
               <table className="w-full min-w-[700px] text-sm">
                 <thead>
                   <tr className="bg-navy-600 text-white">
@@ -131,7 +132,7 @@ export function VacantUnitsTab() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollTable>
             <Pagination page={page} count={data.count} onChange={setPage}/>
           </>
         )}

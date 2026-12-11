@@ -18,15 +18,57 @@
 }
 
 @layer components {
-  /* Sticky table headers */
+  /* Sticky table headers and pinned leading columns */
+  .table-sticky thead tr:not([class*="bg-"]) {
+    background-color: #fff;
+  }
+
   .table-sticky thead th {
-    position: sticky; top: 0; z-index: 10;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    @apply bg-inherit;
+  }
+
+  .table-sticky[data-sticky-columns="1"] table tr > :first-child:not([colspan]),
+  .table-sticky[data-sticky-columns="2"] table tr > :first-child:not([colspan]) {
+    position: sticky;
+    left: 0;
+    z-index: 5;
+    @apply bg-inherit;
+  }
+
+  .table-sticky[data-sticky-columns="2"] table tr > :nth-child(2):not([colspan]) {
+    position: sticky;
+    left: var(--scroll-table-first-column-width, 0px);
+    z-index: 5;
+    @apply bg-inherit;
+  }
+
+  .table-sticky[data-sticky-columns="1"] table tr > :first-child:not([colspan]),
+  .table-sticky[data-sticky-columns="2"] table tr > :nth-child(2):not([colspan]) {
+    box-shadow: 1px 0 0 rgb(15 23 42 / 14%), 5px 0 8px rgb(15 23 42 / 5%);
+  }
+
+  .table-sticky[data-sticky-columns="1"] table thead tr > th:first-child,
+  .table-sticky[data-sticky-columns="2"] table thead tr > th:first-child,
+  .table-sticky[data-sticky-columns="2"] table thead tr > th:nth-child(2) {
+    z-index: 20;
   }
 }
 
 html.dark body {
   background: #111827;
   color: #e5e7eb;
+}
+
+html.dark .table-sticky thead tr:not([class*="bg-"]) {
+  background-color: #1f2937;
+}
+
+html.dark .table-sticky[data-sticky-columns="1"] table tr > :first-child:not([colspan]),
+html.dark .table-sticky[data-sticky-columns="2"] table tr > :nth-child(2):not([colspan]) {
+  box-shadow: 1px 0 0 rgb(255 255 255 / 16%), 5px 0 8px rgb(0 0 0 / 18%);
 }
 
 html.dark .bg-white { background-color: #1f2937 !important; }

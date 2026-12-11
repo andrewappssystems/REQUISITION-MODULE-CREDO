@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { getAppAuditEvents } from '@/lib/api'
 import { Card } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { PageLoader } from '@/components/ui/Spinner'
 import { fmtDateTime } from '@/lib/utils'
 import type { AppAuditEvent } from '@/types'
@@ -45,7 +46,7 @@ export function ActivityLog() {
       )}
       {isLoading ? <PageLoader/> : (
         <Card>
-          <div className="overflow-x-auto">
+          <ScrollTable>
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
@@ -71,7 +72,7 @@ export function ActivityLog() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
           {(events?.length ?? 0) > 0 && (
             <p className="border-t border-gray-100 px-4 py-3 text-xs text-gray-400">
               Showing up to the latest 500 events.

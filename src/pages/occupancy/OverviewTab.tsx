@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input, Label } from '@/components/ui/Input'
 import { useOccupancyMovement, useOccupancyOverview } from '@/hooks/useOccupancy'
 import { EmptyState, ListLoading, OccupancyError } from './shared'
@@ -67,7 +68,7 @@ export function OverviewTab() {
               <CardTitle>Occupancy by estate</CardTitle>
             </CardHeader>
             {sortedEstates.length === 0 ? <EmptyState>No active units found.</EmptyState> : (
-              <div className="overflow-x-auto">
+              <ScrollTable>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-navy-600 text-white">
@@ -91,7 +92,7 @@ export function OverviewTab() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollTable>
             )}
           </Card>
         </>

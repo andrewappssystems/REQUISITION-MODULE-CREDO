@@ -7,6 +7,7 @@ import { useEstates } from '@/hooks/useEstates'
 import { usePaymentMethods } from '@/hooks/useSettings'
 import { useIsStaffOrAbove } from '@/context/AuthContext'
 import { Card } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { FormField, Input, Label, Select, Textarea } from '@/components/ui/Input'
 import { StatusBadge, PriorityBadge } from '@/components/ui/Badge'
@@ -202,7 +203,7 @@ export function MasterLog() {
 
       {isLoading ? <PageLoader/> : (
         <Card>
-          <div className="overflow-x-auto">
+          <ScrollTable stickyColumns={1}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
@@ -265,7 +266,7 @@ export function MasterLog() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </Card>
       )}
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import { useEstates } from '@/hooks/useEstates'
@@ -125,7 +126,7 @@ export function ArrearsListTab({
           <EmptyState>No tenants with an outstanding balance match these filters.</EmptyState>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div>
               {groups.map(group => {
                 const isExpanded = expanded[group.id] ?? false
                 return (
@@ -144,6 +145,7 @@ export function ArrearsListTab({
                       </span>
                     </button>
                     {isExpanded && (
+                      <ScrollTable stickyColumns={2}>
                       <table className="w-full min-w-[1150px] text-sm">
                         <thead>
                           <tr className="bg-navy-600 text-white">
@@ -179,6 +181,7 @@ export function ArrearsListTab({
                           ))}
                         </tbody>
                       </table>
+                      </ScrollTable>
                     )}
                   </section>
                 )

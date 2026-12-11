@@ -5,6 +5,7 @@ import {
   useOccupancyOverview, useOccupancyUnitsPage,
 } from '@/hooks/useOccupancy'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { StatusBadge } from '@/components/ui/Badge'
 import { Input, Select } from '@/components/ui/Input'
@@ -33,7 +34,7 @@ function UnitTable({
   onAction: (action: ModalState) => void
 }) {
   return (
-    <div className="overflow-x-auto">
+    <ScrollTable stickyColumns={2}>
       <table className="w-full min-w-[1050px] text-sm">
         <thead>
           <tr className="bg-navy-600 text-white">
@@ -115,7 +116,7 @@ function UnitTable({
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollTable>
   )
 }
 

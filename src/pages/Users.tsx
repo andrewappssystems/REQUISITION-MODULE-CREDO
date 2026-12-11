@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createUser, getProfiles, updateUser } from '@/lib/api'
 import { Card } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { FormField, Input, Label, Select } from '@/components/ui/Input'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -164,7 +165,7 @@ export function Users() {
 
       {isLoading ? <PageLoader/> : (
         <Card>
-          <div className="overflow-x-auto">
+          <ScrollTable>
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
@@ -227,7 +228,7 @@ export function Users() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
           {updateError && (
             <p role="alert" className="border-t border-red-100 px-4 py-3 text-sm text-red-700">{updateError}</p>
           )}

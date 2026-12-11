@@ -3,6 +3,7 @@ import Papa from 'papaparse'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { FormField, Input, Label, Select } from '@/components/ui/Input'
 import { useEstates } from '@/hooks/useEstates'
 import {
@@ -399,7 +400,7 @@ export function OpeningBalancesTab() {
         <Card><EmptyState>No open tenancies match these filters.</EmptyState></Card>
       ) : (
         <Card>
-          <div className="overflow-x-auto">
+          <ScrollTable stickyColumns={2}>
             <table className="w-full min-w-[1250px] text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
@@ -459,7 +460,7 @@ export function OpeningBalancesTab() {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
           <Pagination page={page} count={balances.data.count} onChange={setPage}/>
         </Card>
       )}
@@ -502,7 +503,7 @@ export function OpeningBalancesTab() {
                   Unchanged: <strong>{unchangedCount}</strong>
                 </div>
               </div>
-              <div className="overflow-x-auto">
+              <ScrollTable stickyColumns={2}>
                 <table className="w-full min-w-[1050px] text-sm">
                   <thead>
                     <tr className="bg-navy-600 text-white">
@@ -528,7 +529,7 @@ export function OpeningBalancesTab() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollTable>
               {!!unmatchedRows.length && (
                 <section>
                   <h3 className="mb-2 text-sm font-semibold text-gray-900">Unmatched rows and reasons</h3>

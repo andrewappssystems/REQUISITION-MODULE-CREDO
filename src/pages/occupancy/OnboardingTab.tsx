@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import { useOccupancyOnboardingPage, useUpdateOccupancyOnboarding } from '@/hooks/useOccupancy'
 import { Card } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { fmtDate } from '@/lib/utils'
@@ -51,7 +52,7 @@ export function OnboardingTab() {
           <EmptyState>No move-ins have been recorded yet.</EmptyState>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <ScrollTable stickyColumns={2}>
               <table className="w-full min-w-[1150px] text-sm">
                 <thead>
                   <tr className="bg-navy-600 text-white">
@@ -118,7 +119,7 @@ export function OnboardingTab() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </ScrollTable>
             <Pagination page={page} count={data.count} onChange={setPage}/>
           </>
         )}

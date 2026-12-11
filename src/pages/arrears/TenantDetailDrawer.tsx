@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input, Label, Textarea, FormField } from '@/components/ui/Input'
 import { TenantPicker } from '@/components/arrears/TenantPicker'
 import {
@@ -245,7 +246,7 @@ export function TenantDetailDrawer({
             {detail.isLoading ? <p className="p-4 text-sm text-gray-500">Loading ledger…</p> : !detail.data?.ledger.length ? (
               <p className="rounded-lg border border-gray-200 p-4 text-sm text-gray-500">No charges or payments have been recorded after the opening balance.</p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-gray-200">
+              <ScrollTable className="rounded-lg border border-gray-200">
                 <table className="w-full min-w-[560px] text-sm">
                   <thead><tr className="bg-gray-50">
                     {['Date', 'Entry', 'Charge / payment', 'Running balance', ''].map(label => (
@@ -281,7 +282,7 @@ export function TenantDetailDrawer({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollTable>
             )}
           </section>
 

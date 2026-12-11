@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getPeriodReport } from '@/lib/api'
 import { useEstates } from '@/hooks/useEstates'
 import { Card } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Label, Select, FormField } from '@/components/ui/Input'
 import { StatusBadge, PriorityBadge } from '@/components/ui/Badge'
@@ -164,7 +165,7 @@ export function ReportView() {
 
           {/* Requests table */}
           <Card className="rounded-t-none border-t-0">
-            <div className="overflow-x-auto">
+            <ScrollTable>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-100 text-xs text-gray-500 uppercase tracking-wide">
@@ -212,7 +213,7 @@ export function ReportView() {
                   </tr>
                 </tfoot>
               </table>
-            </div>
+            </ScrollTable>
           </Card>
         </div>
       ))}

@@ -7,6 +7,7 @@ import {
 import { useEstates } from '@/hooks/useEstates'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardHeader, CardTitle, CardBody } from '@/components/ui/Card'
+import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea, Label, FormField } from '@/components/ui/Input'
 import { Spinner, PageLoader } from '@/components/ui/Spinner'
@@ -233,7 +234,7 @@ export function Revenue() {
                 Could not check existing revenue entries. Reload this page before saving to avoid a duplicate.
               </div>
             ) : isLoading ? <div className="p-6"><PageLoader/></div> : (
-              <div className="overflow-x-auto">
+              <ScrollTable>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-navy-600 text-white">
@@ -290,7 +291,7 @@ export function Revenue() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollTable>
             )}
           </Card>
         </div>
