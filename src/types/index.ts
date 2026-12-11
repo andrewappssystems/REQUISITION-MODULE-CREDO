@@ -462,9 +462,34 @@ export interface AppAuditEvent {
   action: 'INSERT' | 'UPDATE' | 'DELETE'
   entity_table: string
   entity_id: string | null
+  entity_label: string | null
+  estate_name: string | null
   old_data: Record<string, unknown> | null
   new_data: Record<string, unknown> | null
   created_at: string
+}
+
+export interface AppAuditFilters {
+  from: string
+  to: string
+  user: string
+  area: string
+  action: AppAuditEvent['action'] | ''
+  search: string
+}
+
+export interface AppAuditPage {
+  rows: AppAuditEvent[]
+  count: number
+}
+
+export interface AppAuditLookups {
+  byField: Record<string, Record<string, string>>
+  tenancyParts: Record<string, {
+    estateName: string
+    unitLabel: string
+    tenantName: string
+  }>
 }
 
 // ── Form input types ─────────────────────────────────────────

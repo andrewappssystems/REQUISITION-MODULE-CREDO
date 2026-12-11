@@ -8,7 +8,7 @@ import { getWeekLabel, genReqCode } from './utils'
 import type {
   Requisition, RequisitionInput, Estate, Category,
   PaymentMethod, RevenueInput, RevenueEntry,
-  DashboardKPIs, ReportEstate, Profile, UserRole, AppAuditEvent,
+  DashboardKPIs, ReportEstate, Profile, UserRole,
   OccupancyEstateSummary, OccupancyMovement, OccupancyMovementEvent,
   OccupancyMovementMonth, OccupancyOnboardingInput,
   OccupancyOnboardingRecord, OccupancyPage, OccupancyTenancyHistoryRecord,
@@ -21,6 +21,7 @@ import type {
   ArrearsPdfFollowup, ArrearsOpeningPositionInput,
   ArrearsOpeningBalanceInput, ArrearsOpeningBalanceRow, ArrearsOpeningCsvTenancy,
   EstatePaymentTotal, TenantPickerOption, PeriodSummaryRow, PeriodMarkupRequest,
+  AppAuditEvent, AppAuditFilters, AppAuditLookups, AppAuditPage,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -1765,14 +1766,162 @@ export async function getProfiles(): Promise<Profile[]> {
   return data ?? []
 }
 
-export async function getAppAuditEvents(): Promise<AppAuditEvent[]> {
-  const { data, error } = await supabase
+function appAuditDateRange(from: string, to: string) {
+  const start = new Date(`${from}T00:00:00+03:00`)
+  const end = new Date(`${to}T00:00:00+03:00`)
+  end.setUTCDate(end.getUTCDate() + 1)
+  return { start: start.toISOString(), end: end.toISOString() }
+}
+
+export async function getAppAuditEvents(
+  filters: AppAuditFilters,
+  page = 1,
+  pageSize = 50,
+): Promise<AppAuditPage> {
+  const { start, end } = appAuditDateRange(filters.from, filters.to)
+  let query = supabase
     .from('app_audit_log')
-    .select('*')
+    .select('*', { count: 'exact' })
+    .gte('created_at', start)
+    .lt('created_at', end)
     .order('created_at', { ascending: false })
-    .limit(500)
+    .order('id', { ascending: false })
+  if (filters.user === 'system') query = query.is('actor_id', null)
+  else if (filters.user) query = query.eq('actor_id', filters.user)
+  if (filters.area) query = query.eq('entity_table', filters.area)
+  if (filters.action) query = query.eq('action', filters.action)
+  if (filters.search.trim()) {
+    const search = filters.search.trim().replace(/[\\,%()"_]/g, '\\$&')
+    query = query.ilike('entity_label', `%${search}%`)
+  }
+  const from = (page - 1) * pageSize
+  const { data, count, error } = await query.range(from, from + pageSize - 1)
   if (error) throw error
-  return data ?? []
+  return { rows: (data ?? []) as AppAuditEvent[], count: count ?? 0 }
+}
+
+export async function getAppAuditEventsForPdf(filters: AppAuditFilters): Promise<AppAuditPage> {
+  const rows: AppAuditEvent[] = []
+  let count = 0
+  for (let page = 1; page <= 5; page += 1) {
+    const result = await getAppAuditEvents(filters, page, 1000)
+    if (page === 1) count = result.count
+    rows.push(...result.rows)
+    if (result.rows.length < 1000) break
+  }
+  return { rows, count }
+}
+
+async function loadAuditLookupBatches<T>(
+  ids: string[],
+  load: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const result = await load(ids.slice(offset, offset + 100))
+    if (result.error) throw result.error
+    rows.push(...(result.data ?? []))
+  }
+  return rows
+}
+
+export async function getAppAuditLookups(events: AppAuditEvent[]): Promise<AppAuditLookups> {
+  const valuesFor = (field: string) => [...new Set(events.flatMap(event => [
+    event.old_data?.[field],
+    event.new_data?.[field],
+  ]).filter((value): value is string | number => typeof value === 'string' || typeof value === 'number')
+    .map(String).filter(Boolean))]
+
+  const estateIds = valuesFor('estate_id')
+  const unitIds = valuesFor('unit_id')
+  const tenantIds = valuesFor('tenant_id')
+  const tenancyIds = [...new Set([
+    ...valuesFor('tenancy_id'),
+    ...events.filter(event => event.entity_table === 'tenancies')
+      .map(event => event.entity_id)
+      .filter((id): id is string => !!id),
+  ])]
+  const categoryIds = valuesFor('category_id')
+  const paymentMethodIds = valuesFor('payment_method_id')
+  const profileIds = [...new Set([
+    ...valuesFor('requested_by'),
+    ...valuesFor('approved_by'),
+    ...valuesFor('entered_by'),
+    ...valuesFor('created_by'),
+    ...valuesFor('deleted_by'),
+    ...valuesFor('changed_by'),
+  ])]
+
+  const [estates, units, tenants, tenancies, categories, paymentMethods, profiles] = await Promise.all([
+    loadAuditLookupBatches(estateIds, batch =>
+      supabase.from('estates').select('id, name').in('id', batch)),
+    loadAuditLookupBatches(unitIds, batch =>
+      supabase.from('units').select('id, unit_label, estate:estates(name)').in('id', batch)),
+    loadAuditLookupBatches(tenantIds, batch =>
+      supabase.from('tenants').select('id, full_name').in('id', batch)),
+    loadAuditLookupBatches(tenancyIds, batch =>
+      supabase.from('tenancies')
+        .select('id, unit:units(unit_label, estate:estates(name)), tenant:tenants(full_name)')
+        .in('id', batch)),
+    loadAuditLookupBatches(categoryIds, batch =>
+      supabase.from('categories').select('id, name').in('id', batch)),
+    loadAuditLookupBatches(paymentMethodIds, batch =>
+      supabase.from('payment_methods').select('id, name').in('id', batch)),
+    loadAuditLookupBatches(profileIds, batch =>
+      supabase.from('profiles').select('id, full_name').in('id', batch)),
+  ])
+
+  type Relation<T> = T | T[] | null
+  const firstMaybe = <T,>(relation: Relation<T> | undefined): T | undefined =>
+    Array.isArray(relation) ? relation[0] : relation ?? undefined
+  const asMap = (rows: Array<{ id: string | number; name?: string; full_name?: string }>) =>
+    Object.fromEntries(rows.map(row => [String(row.id), row.name ?? row.full_name ?? '']))
+  const estateRows = estates as Array<{ id: string; name: string }>
+  const unitRows = units as Array<{
+    id: string
+    unit_label: string
+    estate: Relation<{ name: string }>
+  }>
+  const tenantRows = tenants as Array<{ id: string; full_name: string }>
+  const tenancyRows = tenancies as Array<{
+    id: string
+    unit: Relation<{ unit_label: string; estate: Relation<{ name: string }> }>
+    tenant: Relation<{ full_name: string }>
+  }>
+  const tenancyParts: AppAuditLookups['tenancyParts'] = {}
+  const tenancyLabels: Record<string, string> = {}
+  for (const row of tenancyRows) {
+    const unit = firstMaybe(row.unit)
+    const estate = unit ? firstMaybe(unit.estate) : undefined
+    const tenant = firstMaybe(row.tenant)
+    const parts = {
+      estateName: estate?.name ?? '',
+      unitLabel: unit?.unit_label ?? '',
+      tenantName: tenant?.full_name ?? '',
+    }
+    tenancyParts[row.id] = parts
+    tenancyLabels[row.id] = [parts.estateName, parts.unitLabel, parts.tenantName].filter(Boolean).join(' - ')
+  }
+  const unitLabels = Object.fromEntries(unitRows.map(row => {
+    const estate = firstMaybe(row.estate)
+    return [row.id, [estate?.name, row.unit_label].filter(Boolean).join(' - ')]
+  }))
+  const profileMap = asMap(profiles as Array<{ id: string; full_name: string }>)
+  const byField: AppAuditLookups['byField'] = {
+    estate_id: asMap(estateRows),
+    unit_id: unitLabels,
+    tenant_id: Object.fromEntries(tenantRows.map(row => [row.id, row.full_name])),
+    tenancy_id: tenancyLabels,
+    category_id: asMap(categories as Array<{ id: number; name: string }>),
+    payment_method_id: asMap(paymentMethods as Array<{ id: number; name: string }>),
+    requested_by: profileMap,
+    approved_by: profileMap,
+    entered_by: profileMap,
+    created_by: profileMap,
+    deleted_by: profileMap,
+    changed_by: profileMap,
+  }
+  return { byField, tenancyParts }
 }
 
 async function throwEdgeFunctionError(functionName: string, error: Error): Promise<never> {
