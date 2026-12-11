@@ -19,7 +19,7 @@ import type {
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
   ArrearsTenantDetail, ArrearsEnforcement, ArrearsOpeningPositionInput,
   ArrearsOpeningBalanceInput, ArrearsOpeningBalanceRow, ArrearsOpeningCsvTenancy,
-  EstatePaymentTotal, TenantPickerOption,
+  EstatePaymentTotal, TenantPickerOption, PeriodSummaryRow, PeriodMarkupRequest,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -297,12 +297,12 @@ export async function getOccupancyMovement(from: string, to: string): Promise<Oc
   }
 }
 
-type OccupancyRelation<T> = T | T[]
+type ApiRelation<T> = T | T[]
 
 type OccupancyMovementUnit = {
   id: string
   unit_label: string
-  estate: OccupancyRelation<{ name: string }>
+  estate: ApiRelation<{ name: string }>
 }
 
 type OccupancyMovementTenancyRow = {
@@ -311,11 +311,11 @@ type OccupancyMovementTenancyRow = {
   move_in_date: string | null
   move_out_date: string | null
   monthly_rent: number | string
-  unit: OccupancyRelation<OccupancyMovementUnit>
-  tenant: OccupancyRelation<{ full_name: string }>
+  unit: ApiRelation<OccupancyMovementUnit>
+  tenant: ApiRelation<{ full_name: string }>
 }
 
-function firstRelation<T>(relation: OccupancyRelation<T> | null, label: string): T {
+function firstRelation<T>(relation: ApiRelation<T> | null | undefined, label: string): T {
   const value = Array.isArray(relation) ? relation[0] : relation
   if (!value) throw new Error(`Occupancy movement row is missing its ${label} relation.`)
   return value
@@ -1447,14 +1447,152 @@ export async function getSpendByCategory() {
 
 // ── Period report ─────────────────────────────────────────────
 
+function getPeriodTimestampRange(from: string, to: string) {
+  const fromDate = new Date(`${from}T00:00:00`)
+  const toExclusive = new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000)
+  return {
+    fromTimestamp: fromDate.toISOString(),
+    toExclusiveTimestamp: toExclusive.toISOString(),
+  }
+}
+
+type PeriodRequestSummaryRow = {
+  estate_id: string
+  subtotal: number | string
+  estate: ApiRelation<{ id: string; name: string }>
+}
+
+type PeriodRevenueSummaryRow = {
+  estate_id: string
+  amount: number | string
+  estate: ApiRelation<{ name: string }>
+}
+
+export async function getPeriodSummary(
+  from: string,
+  to: string,
+  includeArrears: boolean,
+): Promise<PeriodSummaryRow[]> {
+  const { fromTimestamp, toExclusiveTimestamp } = getPeriodTimestampRange(from, to)
+  const [requestsResult, revenueResult] = await Promise.all([
+    supabase
+      .from('requisitions')
+      .select('estate_id, subtotal, estate:estates!inner(id, name)')
+      .eq('deleted', false)
+      .eq('status', 'Pending')
+      .gte('submitted_at', fromTimestamp)
+      .lt('submitted_at', toExclusiveTimestamp),
+    supabase
+      .from('revenue_entries')
+      .select('estate_id, amount, estate:estates!inner(name)')
+      .lte('period_from', to)
+      .gte('period_to', from),
+  ])
+  if (requestsResult.error) throw requestsResult.error
+  if (revenueResult.error) throw revenueResult.error
+
+  const grouped = new Map<string, PeriodSummaryRow>()
+  const ensureEstate = (estateId: string, estateName: string) => {
+    let row = grouped.get(estateId)
+    if (!row) {
+      row = {
+        estate_id: estateId,
+        estate_name: estateName,
+        rent_collected: 0,
+        requests_total: 0,
+        balance: 0,
+        ...(includeArrears ? { arrears_outstanding: 0 } : {}),
+      }
+      grouped.set(estateId, row)
+    }
+    return row
+  }
+
+  for (const row of (requestsResult.data ?? []) as PeriodRequestSummaryRow[]) {
+    const estate = firstRelation(row.estate, 'request estate')
+    ensureEstate(row.estate_id, estate.name).requests_total += Number(row.subtotal)
+  }
+  for (const row of (revenueResult.data ?? []) as PeriodRevenueSummaryRow[]) {
+    const estate = firstRelation(row.estate, 'revenue estate')
+    ensureEstate(row.estate_id, estate.name).rent_collected += Number(row.amount)
+  }
+
+  if (includeArrears) {
+    const { data, error } = await supabase
+      .from('v_estate_arrears')
+      .select('estate_id, total_positive_balance')
+    if (error) throw error
+    const arrearsByEstate = new Map((data ?? []).map((row: {
+      estate_id: string
+      total_positive_balance: number | string
+    }) => [row.estate_id, Number(row.total_positive_balance)]))
+    for (const row of grouped.values()) {
+      row.arrears_outstanding = arrearsByEstate.get(row.estate_id) ?? 0
+    }
+  }
+
+  return [...grouped.values()]
+    .map(row => ({ ...row, balance: row.rent_collected - row.requests_total }))
+    .sort((a, b) => a.estate_name.localeCompare(b.estate_name))
+}
+
+type PeriodMarkupQueryRow = {
+  id: string
+  req_code: string
+  estate_id: string
+  estate: ApiRelation<{ name: string }>
+  category_name: string | null
+  description: string
+  vendor_name: string | null
+  submitted_at: string
+  status: string
+  subtotal: number | string
+  vendor_cost: number | string
+  markup: number | string
+}
+
+export async function getPeriodMarkupRequests(
+  from: string,
+  to: string,
+  includeRejected: boolean,
+): Promise<PeriodMarkupRequest[]> {
+  const { fromTimestamp, toExclusiveTimestamp } = getPeriodTimestampRange(from, to)
+  const statuses = includeRejected ? ['Pending', 'Paid', 'Rejected'] : ['Pending', 'Paid']
+  const { data, error } = await supabase
+    .from('requisitions')
+    .select(`
+      id, req_code, estate_id, category_name, description, vendor_name,
+      submitted_at, status, subtotal, vendor_cost, markup,
+      estate:estates!inner(name)
+    `)
+    .eq('deleted', false)
+    .in('status', statuses)
+    .gte('submitted_at', fromTimestamp)
+    .lt('submitted_at', toExclusiveTimestamp)
+    .order('submitted_at')
+  if (error) throw error
+
+  return ((data ?? []) as PeriodMarkupQueryRow[]).map(row => ({
+    id: row.id,
+    req_code: row.req_code,
+    estate_id: row.estate_id,
+    estate_name: firstRelation(row.estate, 'request estate').name,
+    category_name: row.category_name,
+    description: row.description,
+    vendor_name: row.vendor_name,
+    submitted_at: row.submitted_at,
+    status: row.status as PeriodMarkupRequest['status'],
+    subtotal: Number(row.subtotal),
+    vendor_cost: Number(row.vendor_cost),
+    markup: Number(row.markup),
+  }))
+}
+
 export async function getPeriodReport(
   from: string,
   to: string
 ): Promise<ReportEstate[]> {
-  const fromDate = new Date(`${from}T00:00:00`)
-  const toExclusive = new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000)
-  const fromTimestamp = fromDate.toISOString()
-  const toExclusiveTimestamp = toExclusive.toISOString()
+  const { fromTimestamp, toExclusiveTimestamp } = getPeriodTimestampRange(from, to)
 
   const [requestsResult, revenueResult] = await Promise.all([
     supabase

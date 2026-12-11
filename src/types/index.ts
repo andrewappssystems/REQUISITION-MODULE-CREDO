@@ -506,3 +506,54 @@ export interface ReportEstate {
   estate_total: number
   requests: Requisition[]
 }
+
+export interface PeriodSummaryRow {
+  estate_id: string
+  estate_name: string
+  rent_collected: number
+  requests_total: number
+  balance: number
+  arrears_outstanding?: number
+}
+
+export interface PeriodMarkupRequest {
+  id: string
+  req_code: string
+  estate_id: string
+  estate_name: string
+  category_name: string | null
+  description: string
+  vendor_name: string | null
+  submitted_at: string
+  status: ReqStatus
+  subtotal: number
+  vendor_cost: number
+  markup: number
+}
+
+export interface MarkupAggregateRow {
+  label: string
+  charged: number
+  vendor_cost: number
+  markup: number
+  markup_percent: number | null
+  count: number
+}
+
+export interface MarkupMetrics {
+  total_charged: number
+  total_vendor_cost: number
+  total_markup: number
+  markup_percent: number | null
+  margin_percent: number | null
+  requests_without_vendor_cost: number
+}
+
+export interface PeriodMarkupAnalysis {
+  metrics: MarkupMetrics
+  by_estate: MarkupAggregateRow[]
+  by_category: MarkupAggregateRow[]
+  by_vendor: MarkupAggregateRow[]
+  by_month: MarkupAggregateRow[]
+  top_requests: PeriodMarkupRequest[]
+}

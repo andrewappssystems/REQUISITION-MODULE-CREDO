@@ -141,6 +141,9 @@ src/
     api.ts       All database queries in one place
     utils.ts     Formatting, colour maps, date helpers
     pdf.ts       Browser-side PDF generation (pdf-lib)
+    pdfKit.ts    Shared layout and download helpers for report PDFs
+    pdfSummary.ts, pdfMarkup.ts
+                 Summary and markup-analysis PDF reports
   pages/        Login, Dashboard, NewRequest, MasterLog,
                 ReportView, Revenue, Estates, Settings, Users
   types/        All TypeScript interfaces
@@ -151,6 +154,23 @@ supabase/
 
 The official CREDO logo is served from `public/credo-logo.png` and is used in
 the app navigation, sign-in page, and generated reports.
+
+### Report View
+
+Report View automatically loads the current month and provides shared date and
+estate filters with three sections:
+
+- **Report** shows pending requests grouped by estate and retains the standard
+  report PDF.
+- **Summary** compares rent collections overlapping the selected period with
+  pending request totals, and shows positive arrears balances to users permitted
+  to view arrears.
+- **Markup analysis** summarizes charged amount, vendor cost and markup for
+  pending and paid requests, with an option to include rejected requests. It
+  includes grouped tables, a monthly trend, and the highest-markup requests.
+
+The summary and markup PDFs use separate, lazily loaded modules and shared
+helpers; the original report PDF generator remains unchanged.
 
 ---
 
