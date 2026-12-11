@@ -17,7 +17,8 @@ import type {
   OccupancyMoveInInput, SecurityDeposit, SecurityDepositInput,
   UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
-  ArrearsTenantDetail, ArrearsEnforcement, ArrearsOpeningPositionInput,
+  ArrearsTenantDetail, ArrearsEnforcement, ArrearsPdfData, ArrearsPdfTenant,
+  ArrearsPdfFollowup, ArrearsOpeningPositionInput,
   ArrearsOpeningBalanceInput, ArrearsOpeningBalanceRow, ArrearsOpeningCsvTenancy,
   EstatePaymentTotal, TenantPickerOption, PeriodSummaryRow, PeriodMarkupRequest,
 } from '@/types'
@@ -745,6 +746,99 @@ export async function getArrearsPage(filters: ArrearsFilters): Promise<ArrearsPa
     .range(from, from + pageSize - 1)
   if (error) throw error
   return { rows: (data ?? []) as ArrearsTenant[], count: count ?? 0 }
+}
+
+export async function getArrearsAgentNames(): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('estate_enforcement')
+    .select('agent_name')
+    .not('agent_name', 'is', null)
+  if (error) throw error
+  const names = (data ?? [])
+    .map(row => row.agent_name?.trim())
+    .filter((name): name is string => !!name)
+  return [...new Map(names.map(name => [name.toLocaleLowerCase(), name])).values()]
+    .sort((a, b) => a.localeCompare(b))
+}
+
+export async function getArrearsPdfData(): Promise<ArrearsPdfData> {
+  const [estatesResult, enforcementResult] = await Promise.all([
+    supabase.from('estates').select('id, name').order('name'),
+    supabase.from('estate_enforcement').select('estate_id, agent_name'),
+  ])
+  if (estatesResult.error) throw estatesResult.error
+  if (enforcementResult.error) throw enforcementResult.error
+
+  const arrearsRows: ArrearsTenant[] = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await supabase
+      .from('v_tenancy_arrears')
+      .select('*')
+      .gt('balance', 0)
+      .order('estate_name')
+      .order('unit_label')
+      .order('tenancy_id')
+      .range(offset, offset + 999)
+    if (error) throw error
+    const pageRows = (data ?? []) as ArrearsTenant[]
+    arrearsRows.push(...pageRows)
+    if (pageRows.length < 1000) break
+  }
+
+  const notesByTenancy = new Map<string, string | null>()
+  const latestFollowupByTenancy = new Map<string, ArrearsPdfFollowup>()
+  const tenancyIds = arrearsRows.map(row => row.tenancy_id)
+  for (let offset = 0; offset < tenancyIds.length; offset += 100) {
+    const ids = tenancyIds.slice(offset, offset + 100)
+    const notesResult = await supabase.from('tenancies').select('id, notes').in('id', ids)
+    if (notesResult.error) throw notesResult.error
+    for (const row of notesResult.data ?? []) notesByTenancy.set(row.id, row.notes)
+
+    for (let followupOffset = 0; ; followupOffset += 1000) {
+      const { data, error } = await supabase.from('arrears_followups')
+        .select('tenancy_id, followed_up_on, note, promise_date, promise_amount, created_at')
+        .in('tenancy_id', ids)
+        .order('followed_up_on', { ascending: false })
+        .order('created_at', { ascending: false })
+        .range(followupOffset, followupOffset + 999)
+      if (error) throw error
+      const followups = data ?? []
+      for (const row of followups) {
+        if (latestFollowupByTenancy.has(row.tenancy_id)) continue
+        latestFollowupByTenancy.set(row.tenancy_id, {
+          followed_up_on: row.followed_up_on,
+          note: row.note,
+          promise_date: row.promise_date,
+          promise_amount: row.promise_amount === null ? null : Number(row.promise_amount),
+        })
+      }
+      if (followups.length < 1000 || ids.every(id => latestFollowupByTenancy.has(id))) break
+    }
+  }
+
+  const agentsByEstate = new Map((enforcementResult.data ?? []).map(row => [
+    row.estate_id,
+    row.agent_name?.trim() || null,
+  ]))
+  const tenantsByEstate = new Map<string, ArrearsPdfTenant[]>()
+  for (const row of arrearsRows) {
+    const tenants = tenantsByEstate.get(row.estate_id) ?? []
+    tenants.push({
+      ...row,
+      rent_cycle_note: notesByTenancy.get(row.tenancy_id) ?? null,
+      latest_followup: latestFollowupByTenancy.get(row.tenancy_id) ?? null,
+    })
+    tenantsByEstate.set(row.estate_id, tenants)
+  }
+
+  return {
+    estates: (estatesResult.data ?? []).map(estate => ({
+      estate_id: estate.id,
+      estate_name: estate.name,
+      agent_name: agentsByEstate.get(estate.id) ?? null,
+      tenants: tenantsByEstate.get(estate.id) ?? [],
+    })),
+  }
 }
 
 export async function getArrearsEstateSubtotals(filters: ArrearsFilters): Promise<Array<{

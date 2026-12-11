@@ -89,6 +89,7 @@ export function Arrears() {
               <ArrearsListTab
                 onRecordPayment={setPaymentTenant}
                 onOpenTenant={setDetailTenant}
+                canDownloadPdf={canEditOpeningBalances}
               />
             )}
             {tab === 'Follow-ups' && <FollowUpsTab/>}

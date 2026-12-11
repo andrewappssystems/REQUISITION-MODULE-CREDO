@@ -127,6 +127,29 @@ export interface ArrearsTenant {
   opening_paid_till_date: string | null
 }
 
+export interface ArrearsPdfFollowup {
+  followed_up_on: string
+  note: string | null
+  promise_date: string | null
+  promise_amount: number | null
+}
+
+export interface ArrearsPdfTenant extends ArrearsTenant {
+  rent_cycle_note: string | null
+  latest_followup: ArrearsPdfFollowup | null
+}
+
+export interface ArrearsPdfEstate {
+  estate_id: string
+  estate_name: string
+  agent_name: string | null
+  tenants: ArrearsPdfTenant[]
+}
+
+export interface ArrearsPdfData {
+  estates: ArrearsPdfEstate[]
+}
+
 export interface TenantPickerOption {
   estate_id: string
   estate_name: string

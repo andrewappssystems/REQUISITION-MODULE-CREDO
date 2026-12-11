@@ -1,21 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, Search } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Card, CardBody } from '@/components/ui/Card'
 import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import { useEstates } from '@/hooks/useEstates'
-import { getArrearsEstateSubtotals, getArrearsPage } from '@/lib/api'
+import {
+  getArrearsAgentNames, getArrearsEstateSubtotals, getArrearsPage, getArrearsPdfData,
+} from '@/lib/api'
 import { fmtCurrency } from '@/lib/utils'
 import type { ArrearsColour, ArrearsTenant } from '@/types'
-import { ARREARS_PAGE_SIZE, ArrearsError, EmptyState, PaidTill, Pagination, StatusColour } from './shared'
+import {
+  ARREARS_PAGE_SIZE, ArrearsError, EmptyState, PaidTill, Pagination, StatusColour, todayString,
+} from './shared'
 
 export function ArrearsListTab({
-  onRecordPayment, onOpenTenant,
+  onRecordPayment, onOpenTenant, canDownloadPdf,
 }: {
   onRecordPayment: (tenant: ArrearsTenant) => void
   onOpenTenant: (tenant: ArrearsTenant) => void
+  canDownloadPdf: boolean
 }) {
   const { data: estates, error: estatesError } = useEstates(true)
   const [search, setSearch] = useState('')
@@ -25,6 +30,17 @@ export function ArrearsListTab({
   const [showVacated, setShowVacated] = useState(false)
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
+  const [selectedAgent, setSelectedAgent] = useState('')
+  const [onlyMonthsBehind, setOnlyMonthsBehind] = useState(true)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [pdfError, setPdfError] = useState<unknown>(null)
+
+  const agentsQuery = useQuery({
+    queryKey: ['arrears', 'pdf-agent-names'],
+    queryFn: getArrearsAgentNames,
+    enabled: canDownloadPdf && pdfMenuOpen,
+  })
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
@@ -70,9 +86,114 @@ export function ArrearsListTab({
     setExpanded({})
   }
 
+  async function downloadPdf(mode: 'full' | 'agent' | 'all-agents') {
+    if (mode === 'agent' && !selectedAgent) {
+      setPdfError(new Error('Select an agent before downloading the agent report.'))
+      return
+    }
+    setPdfLoading(true)
+    setPdfError(null)
+    try {
+      const data = await getArrearsPdfData()
+      const { generateArrearsPDF } = await import('@/lib/pdfArrears')
+      const asOfDate = todayString()
+      await generateArrearsPDF(data, {
+        mode,
+        agentName: mode === 'agent' ? selectedAgent : undefined,
+        onlyMonthsBehind,
+        reportDate: asOfDate,
+        asOfDate,
+      })
+      setPdfMenuOpen(false)
+    } catch (error) {
+      setPdfError(error)
+    } finally {
+      setPdfLoading(false)
+    }
+  }
+
   return (
     <div className="space-y-4">
       <ArrearsError error={estatesError}/>
+      {canDownloadPdf && (
+        <div className="flex justify-end">
+          <div className="relative">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setPdfMenuOpen(open => !open)}
+              aria-expanded={pdfMenuOpen}
+              aria-haspopup="true"
+            >
+              <Download size={15}/>
+              Download PDF
+              <ChevronDown size={15}/>
+            </Button>
+            {pdfMenuOpen && (
+              <div className="absolute right-0 z-20 mt-2 w-80 rounded-xl border border-gray-200 bg-white p-4 shadow-lg">
+                <label className="mb-4 flex items-start gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={onlyMonthsBehind}
+                    onChange={event => setOnlyMonthsBehind(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-gray-300 text-navy-600"
+                  />
+                  <span>Only tenants 1 or more months behind</span>
+                </label>
+                <div className="space-y-2 border-t border-gray-100 pt-3">
+                  <Button
+                    type="button"
+                    className="w-full justify-start"
+                    onClick={() => void downloadPdf('full')}
+                    disabled={pdfLoading}
+                  >
+                    {pdfLoading ? 'Preparing PDF…' : 'Full arrears report'}
+                  </Button>
+                  <div>
+                    <label htmlFor="arrears-pdf-agent" className="mb-1 block text-xs font-medium text-gray-600">
+                      By agent
+                    </label>
+                    <Select
+                      id="arrears-pdf-agent"
+                      value={selectedAgent}
+                      onChange={event => setSelectedAgent(event.target.value)}
+                      disabled={agentsQuery.isLoading || !agentsQuery.data?.length}
+                    >
+                      <option value="">
+                        {agentsQuery.isLoading ? 'Loading agents…' : 'Select an agent'}
+                      </option>
+                      {(agentsQuery.data ?? []).map(name => <option key={name} value={name}>{name}</option>)}
+                    </Select>
+                    {agentsQuery.error && <ArrearsError error={agentsQuery.error}/>}
+                    {!agentsQuery.isLoading && !agentsQuery.error && !agentsQuery.data?.length && (
+                      <p className="mt-1 text-xs text-gray-500">No collection agents are configured.</p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full justify-start"
+                    onClick={() => void downloadPdf('agent')}
+                    disabled={pdfLoading || !selectedAgent}
+                  >
+                    Download for selected agent
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full justify-start"
+                    onClick={() => void downloadPdf('all-agents')}
+                    disabled={pdfLoading}
+                  >
+                    All agents
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <ArrearsError error={pdfError}/>
       <Card>
         <CardBody className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_220px_190px_auto] lg:items-end">
           <div>
