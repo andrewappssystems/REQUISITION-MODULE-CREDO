@@ -3,6 +3,7 @@ import { Card } from '@/components/ui/Card'
 import { OnboardingTab } from './occupancy/OnboardingTab'
 import { OverviewTab } from './occupancy/OverviewTab'
 import { RenovationsTab } from './occupancy/RenovationsTab'
+import { MonthlyMovementTab } from './occupancy/MonthlyMovementTab'
 import { SecurityDepositsTab } from './occupancy/SecurityDepositsTab'
 import { TenantRollTab } from './occupancy/TenantRollTab'
 import { TenancyHistoryTab } from './occupancy/TenancyHistoryTab'
@@ -16,11 +17,18 @@ const TABS = [
   { id: 'onboarding', label: 'Onboarding', component: OnboardingTab },
   { id: 'deposits', label: 'Security deposits', component: SecurityDepositsTab },
   { id: 'renovations', label: 'Renovations', component: RenovationsTab },
+  { id: 'movement', label: 'Monthly movement', component: MonthlyMovementTab },
 ] as const
 
 export function Occupancy() {
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('overview')
+  const [tenantRollUnitId, setTenantRollUnitId] = useState<string>()
   const ActiveTab = TABS.find(tab => tab.id === activeTab)?.component ?? OverviewTab
+
+  function openTenantRollUnit(unitId: string) {
+    setTenantRollUnitId(unitId)
+    setActiveTab('tenants')
+  }
 
   return (
     <div className="space-y-5">
@@ -38,7 +46,10 @@ export function Occupancy() {
               role="tab"
               aria-selected={activeTab === tab.id}
               aria-controls="occupancy-tab-panel"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id)
+                setTenantRollUnitId(undefined)
+              }}
               className={`shrink-0 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
                 activeTab === tab.id
                   ? 'border-navy-600 bg-navy-50 text-gray-900'
@@ -55,7 +66,14 @@ export function Occupancy() {
           aria-labelledby={`occupancy-tab-${activeTab}`}
           className="p-4 sm:p-5"
         >
-          <ActiveTab/>
+          {activeTab === 'movement' ? (
+            <MonthlyMovementTab onOpenTenantRollUnit={openTenantRollUnit}/>
+          ) : activeTab === 'tenants' ? (
+            <TenantRollTab
+              initialUnitId={tenantRollUnitId}
+              onClearUnitFilter={() => setTenantRollUnitId(undefined)}
+            />
+          ) : <ActiveTab/>}
         </div>
       </Card>
     </div>

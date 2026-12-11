@@ -9,7 +9,8 @@ import type {
   Requisition, RequisitionInput, Estate, Category,
   PaymentMethod, RevenueInput, RevenueEntry,
   DashboardKPIs, ReportEstate, Profile, UserRole, AppAuditEvent,
-  OccupancyEstateSummary, OccupancyMovement, OccupancyOnboardingInput,
+  OccupancyEstateSummary, OccupancyMovement, OccupancyMovementEvent,
+  OccupancyMovementMonth, OccupancyOnboardingInput,
   OccupancyOnboardingRecord, OccupancyPage, OccupancyTenancyHistoryRecord,
   OccupancyTenantEditInput,
   OccupancyUnit, OccupancyUnitFilters, OccupancyUnitInput,
@@ -296,6 +297,126 @@ export async function getOccupancyMovement(from: string, to: string): Promise<Oc
   }
 }
 
+type OccupancyRelation<T> = T | T[]
+
+type OccupancyMovementUnit = {
+  id: string
+  unit_label: string
+  estate: OccupancyRelation<{ name: string }>
+}
+
+type OccupancyMovementTenancyRow = {
+  id: string
+  unit_id: string
+  move_in_date: string | null
+  move_out_date: string | null
+  monthly_rent: number | string
+  unit: OccupancyRelation<OccupancyMovementUnit>
+  tenant: OccupancyRelation<{ full_name: string }>
+}
+
+function firstRelation<T>(relation: OccupancyRelation<T> | null, label: string): T {
+  const value = Array.isArray(relation) ? relation[0] : relation
+  if (!value) throw new Error(`Occupancy movement row is missing its ${label} relation.`)
+  return value
+}
+
+function mapOccupancyMovementEvents(
+  rows: OccupancyMovementTenancyRow[],
+  dateField: 'move_in_date' | 'move_out_date',
+): OccupancyMovementEvent[] {
+  return rows.map(row => {
+    const eventDate = row[dateField]
+    if (!eventDate) throw new Error(`Occupancy movement row is missing ${dateField}.`)
+    const unit = firstRelation(row.unit, 'unit')
+    const estate = firstRelation(unit.estate, 'estate')
+    const tenant = firstRelation(row.tenant, 'tenant')
+    return {
+      tenancy_id: row.id,
+      unit_id: row.unit_id,
+      event_date: eventDate,
+      estate_name: estate.name,
+      unit_label: unit.unit_label,
+      tenant_name: tenant.full_name,
+      monthly_rent: Number(row.monthly_rent),
+    }
+  })
+}
+
+export async function getOccupancyMovementEvents(
+  from: string,
+  to: string,
+): Promise<{ movedIn: OccupancyMovementEvent[]; movedOut: OccupancyMovementEvent[] }> {
+  const selection = `
+    id, unit_id, move_in_date, move_out_date, monthly_rent,
+    unit:units!inner(id, unit_label, estate:estates!inner(name)),
+    tenant:tenants!inner(full_name)
+  `
+  const [moveIns, moveOuts] = await Promise.all([
+    supabase
+      .from('tenancies')
+      .select(selection)
+      .gte('move_in_date', from)
+      .lte('move_in_date', to)
+      .order('move_in_date')
+      .order('id'),
+    supabase
+      .from('tenancies')
+      .select(selection)
+      .gte('move_out_date', from)
+      .lte('move_out_date', to)
+      .order('move_out_date')
+      .order('id'),
+  ])
+  if (moveIns.error) throw moveIns.error
+  if (moveOuts.error) throw moveOuts.error
+
+  return {
+    movedIn: mapOccupancyMovementEvents(
+      (moveIns.data ?? []) as OccupancyMovementTenancyRow[],
+      'move_in_date',
+    ),
+    movedOut: mapOccupancyMovementEvents(
+      (moveOuts.data ?? []) as OccupancyMovementTenancyRow[],
+      'move_out_date',
+    ),
+  }
+}
+
+export async function getOccupiedUnitsAtDate(date: string): Promise<number> {
+  const { count, error } = await supabase
+    .from('tenancies')
+    .select('id', { count: 'exact', head: true })
+    .or([
+      'and(move_in_date.is.null,move_out_date.is.null)',
+      `and(move_in_date.is.null,move_out_date.gt.${date})`,
+      `and(move_in_date.lte.${date},move_out_date.is.null)`,
+      `and(move_in_date.lte.${date},move_out_date.gt.${date})`,
+    ].join(','))
+  if (error) throw error
+  return count ?? 0
+}
+
+export async function getOccupancyMovementMonths(
+  from: string,
+  to: string,
+): Promise<OccupancyMovementMonth[]> {
+  const { data, error } = await supabase.rpc('occupancy_movement_monthly', {
+    p_from: from,
+    p_to: to,
+  })
+  if (error) throw error
+  return (data ?? []).map((row: {
+    month_start: string
+    new_tenants: number
+    vacated: number
+  }) => ({
+    month: row.month_start.slice(0, 7),
+    new_tenants: Number(row.new_tenants),
+    vacated: Number(row.vacated),
+  }))
+}
+
 export async function getOccupancyUnitsPage(
   filters: OccupancyUnitFilters
 ): Promise<OccupancyPage<OccupancyUnit>> {
@@ -308,6 +429,7 @@ export async function getOccupancyUnitsPage(
     .range(from, to)
 
   if (filters.estateId) query = query.eq('estate_id', filters.estateId)
+  if (filters.unitId) query = query.eq('unit_id', filters.unitId)
   if (filters.status === 'occupied') query = query.not('tenancy_id', 'is', null)
   if (filters.status === 'vacant') query = query.is('tenancy_id', null)
   if (filters.search?.trim()) {

@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createOccupancyUnit, createSecurityDeposit, createUnitRenovation,
-  getOccupancyMovement, getOccupancyOverview, getOccupancyOnboardingPage,
+  getOccupancyMovement, getOccupancyMovementEvents, getOccupancyMovementMonths,
+  getOccupancyOverview, getOccupiedUnitsAtDate, getOccupancyOnboardingPage,
   getOccupancyTenancyHistoryPage, getOccupancyUnitsPage,
   getSecurityDepositStatuses, getSecurityDepositsPage,
   getUnitRenovationsPage, getVacantOccupancyUnitsPage,
@@ -27,6 +28,30 @@ export function useOccupancyMovement(from: string, to: string) {
   return useQuery({
     queryKey: [...OCCUPANCY_QUERY_KEY, 'movement', from, to],
     queryFn: () => getOccupancyMovement(from, to),
+    staleTime: 30_000,
+  })
+}
+
+export function useOccupancyMovementEvents(from: string, to: string) {
+  return useQuery({
+    queryKey: [...OCCUPANCY_QUERY_KEY, 'movement-events', from, to],
+    queryFn: () => getOccupancyMovementEvents(from, to),
+    staleTime: 30_000,
+  })
+}
+
+export function useOccupancyMovementMonths(from: string, to: string) {
+  return useQuery({
+    queryKey: [...OCCUPANCY_QUERY_KEY, 'movement-months', from, to],
+    queryFn: () => getOccupancyMovementMonths(from, to),
+    staleTime: 30_000,
+  })
+}
+
+export function useOccupiedUnitsAtDate(date: string) {
+  return useQuery({
+    queryKey: [...OCCUPANCY_QUERY_KEY, 'occupied-at-date', date],
+    queryFn: () => getOccupiedUnitsAtDate(date),
     staleTime: 30_000,
   })
 }

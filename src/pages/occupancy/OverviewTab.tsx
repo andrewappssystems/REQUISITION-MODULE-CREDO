@@ -1,25 +1,7 @@
-import { useMemo, useState } from 'react'
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/Card'
 import { ScrollTable } from '@/components/ui/ScrollTable'
-import { Input, Label } from '@/components/ui/Input'
-import { useOccupancyMovement, useOccupancyOverview } from '@/hooks/useOccupancy'
+import { useOccupancyOverview } from '@/hooks/useOccupancy'
 import { EmptyState, ListLoading, OccupancyError } from './shared'
-
-function currentMonth() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-}
-
-function monthRange(month: string) {
-  const [yearText, monthText] = month.split('-')
-  const year = Number(yearText)
-  const monthNumber = Number(monthText)
-  const lastDay = new Date(year, monthNumber, 0).getDate()
-  return {
-    from: `${month}-01`,
-    to: `${month}-${String(lastDay).padStart(2, '0')}`,
-  }
-}
 
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
@@ -33,10 +15,7 @@ function StatCard({ label, value }: { label: string; value: string | number }) {
 }
 
 export function OverviewTab() {
-  const [month, setMonth] = useState(currentMonth)
   const { data: estates, isLoading, error } = useOccupancyOverview()
-  const range = useMemo(() => monthRange(month), [month])
-  const movement = useOccupancyMovement(range.from, range.to)
 
   const sortedEstates = [...(estates ?? [])].sort((a, b) =>
     a.estate_name.localeCompare(b.estate_name)
@@ -97,39 +76,6 @@ export function OverviewTab() {
           </Card>
         </>
       )}
-
-      <Card>
-        <CardHeader className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <CardTitle>Monthly movement</CardTitle>
-            <p className="mt-1 text-xs text-gray-500">
-              Movement is calculated from move-in and move-out dates recorded from December 2026.
-            </p>
-          </div>
-          <div className="w-full sm:w-48">
-            <Label htmlFor="occupancy-movement-month">Month</Label>
-            <Input
-              id="occupancy-movement-month"
-              type="month"
-              min="2026-12"
-              value={month}
-              onChange={event => {
-                if (event.target.value) setMonth(event.target.value)
-              }}
-            />
-          </div>
-        </CardHeader>
-        <CardBody>
-          <OccupancyError error={movement.error}/>
-          {movement.isLoading ? <ListLoading/> : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <StatCard label="New tenants" value={movement.data?.new_tenants ?? 0}/>
-              <StatCard label="Tenants vacated" value={movement.data?.vacated ?? 0}/>
-              <StatCard label="Net change" value={movement.data?.net_change ?? 0}/>
-            </div>
-          )}
-        </CardBody>
-      </Card>
     </div>
   )
 }

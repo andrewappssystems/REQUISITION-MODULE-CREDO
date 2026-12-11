@@ -123,7 +123,7 @@ function UnitTable({
 function UnitPage({
   filters, onAction, onPageChange,
 }: {
-  filters: { page: number; estateId?: string; status?: OccupancyStatusFilter; search?: string }
+  filters: { page: number; estateId?: string; unitId?: string; status?: OccupancyStatusFilter; search?: string }
   onAction: (action: ModalState) => void
   onPageChange: (page: number) => void
 }) {
@@ -180,12 +180,19 @@ function EstateGroup({
   )
 }
 
-export function TenantRollTab() {
+export function TenantRollTab({
+  initialUnitId,
+  onClearUnitFilter,
+}: {
+  initialUnitId?: string
+  onClearUnitFilter?: () => void
+} = {}) {
   const { data: estates, isLoading: estatesLoading, error: estatesError } = useEstates(true)
   const { data: summaries, isLoading: summaryLoading, error: summaryError } = useOccupancyOverview()
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [estateId, setEstateId] = useState('')
+  const [unitId, setUnitId] = useState(initialUnitId ?? '')
   const [status, setStatus] = useState<OccupancyStatusFilter>('all')
   const [page, setPage] = useState(1)
   const [expandedEstate, setExpandedEstate] = useState<string | null>(null)
@@ -197,7 +204,12 @@ export function TenantRollTab() {
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const flatMode = !!debouncedSearch || !!estateId || status !== 'all'
+  useEffect(() => {
+    setUnitId(initialUnitId ?? '')
+    if (initialUnitId) setPage(1)
+  }, [initialUnitId])
+
+  const flatMode = !!debouncedSearch || !!estateId || !!unitId || status !== 'all'
   const sortedSummaries = [...(summaries ?? [])].sort((a, b) =>
     a.estate_name.localeCompare(b.estate_name)
   )
@@ -206,8 +218,10 @@ export function TenantRollTab() {
     setSearch('')
     setDebouncedSearch('')
     setEstateId('')
+    setUnitId('')
     setStatus('all')
     setPage(1)
+    onClearUnitFilter?.()
   }
 
   function setFilterEstate(value: string) {
@@ -224,6 +238,7 @@ export function TenantRollTab() {
     <div className="space-y-4">
       <OccupancyError error={estatesError}/>
       {!flatMode && <OccupancyError error={summaryError}/>}
+      {unitId && <p className="text-sm text-gray-500">Showing the selected unit from Monthly movement.</p>}
       <Card>
         <CardBody className="flex flex-col gap-3 lg:flex-row lg:items-end">
           <div className="flex-1">
@@ -288,7 +303,13 @@ export function TenantRollTab() {
       {flatMode ? (
         <Card>
           <UnitPage
-            filters={{ page, estateId: estateId || undefined, status, search: debouncedSearch || undefined }}
+            filters={{
+              page,
+              estateId: estateId || undefined,
+              unitId: unitId || undefined,
+              status,
+              search: debouncedSearch || undefined,
+            }}
             onAction={setModal}
             onPageChange={setPage}
           />

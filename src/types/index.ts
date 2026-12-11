@@ -45,6 +45,22 @@ export interface OccupancyMovement {
   net_change: number
 }
 
+export interface OccupancyMovementEvent {
+  tenancy_id: string
+  unit_id: string
+  event_date: string
+  estate_name: string
+  unit_label: string
+  tenant_name: string
+  monthly_rent: number
+}
+
+export interface OccupancyMovementMonth {
+  month: string
+  new_tenants: number
+  vacated: number
+}
+
 export interface OccupancyUnit {
   unit_id: string
   estate_id: string
@@ -233,6 +249,7 @@ export interface OccupancyUnitFilters {
   page: number
   pageSize?: number
   estateId?: string
+  unitId?: string
   status?: OccupancyStatusFilter
   search?: string
 }
