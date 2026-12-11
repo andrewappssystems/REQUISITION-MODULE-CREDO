@@ -22,6 +22,7 @@ export function TenantDetailDrawer({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  const originalOpeningPaidTill = tenant.opening_paid_till_date ?? ''
   const [followupDate, setFollowupDate] = useState(todayString())
   const [followupTenancyId, setFollowupTenancyId] = useState(tenant.tenancy_id)
   const [byName, setByName] = useState(profile?.full_name ?? '')
@@ -41,6 +42,7 @@ export function TenantDetailDrawer({
       as_of: OPENING_AS_OF,
       amount: Number(openingAmount),
       paid_till_date: openingPaidTill || null,
+      paid_till_text: openingPaidTill === originalOpeningPaidTill ? undefined : openingPaidTill || null,
     }),
     onSuccess: async () => {
       setFormError(null)

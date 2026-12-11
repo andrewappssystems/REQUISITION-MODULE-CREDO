@@ -17,6 +17,7 @@ import type {
   UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
   ArrearsTenantDetail, ArrearsEnforcement, ArrearsOpeningPositionInput,
+  ArrearsOpeningBalanceInput, ArrearsOpeningBalanceRow, ArrearsOpeningCsvTenancy,
   EstatePaymentTotal, TenantPickerOption,
 } from '@/types'
 
@@ -585,6 +586,8 @@ export async function updateUnitRenovation(
 
 // ── Arrears ───────────────────────────────────────────────────
 
+export const ARREARS_OPENING_AS_OF = '2026-12-31'
+
 export async function generateRentCharges(): Promise<number> {
   const { data, error } = await supabase.rpc('generate_rent_charges')
   if (error) throw error
@@ -1023,15 +1026,223 @@ export async function updateArrearsOpeningPosition(
   if (!Number.isFinite(input.amount) || input.amount < 0) {
     throw new Error('Opening balance must be zero or greater.')
   }
-  if (!input.as_of) throw new Error('An opening balance date is required.')
+  if (input.as_of !== ARREARS_OPENING_AS_OF) {
+    throw new Error('Opening balances must be dated 31 December 2026.')
+  }
   const { error } = await supabase
     .from('arrears_opening')
     .upsert({
       tenancy_id: input.tenancy_id,
-      as_of: input.as_of,
+      as_of: ARREARS_OPENING_AS_OF,
       amount: input.amount,
       paid_till_date: input.paid_till_date,
+      ...(input.paid_till_text !== undefined ? { paid_till_text: input.paid_till_text } : {}),
     }, { onConflict: 'tenancy_id' })
+  if (error) throw error
+}
+
+export async function getArrearsOpeningBalancePage(filters: {
+  page: number
+  pageSize?: number
+  search?: string
+  estateId?: string
+}): Promise<{ rows: ArrearsOpeningBalanceRow[]; count: number }> {
+  const pageSize = filters.pageSize ?? 25
+  let query = supabase
+    .from('v_tenancy_arrears')
+    .select(`
+      estate_id, estate_name, unit_id, unit_label, tenancy_id, tenant_id,
+      tenant_name, monthly_rent, opening_amount
+    `, { count: 'exact' })
+    .eq('is_vacated', false)
+
+  if (filters.estateId) query = query.eq('estate_id', filters.estateId)
+  if (filters.search?.trim()) {
+    const search = filters.search.trim().replace(/[\\,%()"]/g, '\\$&')
+    query = query.or([
+      `tenant_name.ilike.%${search}%`,
+      `unit_label.ilike.%${search}%`,
+      `estate_name.ilike.%${search}%`,
+    ].join(','))
+  }
+
+  const from = (filters.page - 1) * pageSize
+  const { data, count, error } = await query
+    .order('estate_name')
+    .order('unit_label')
+    .order('tenant_name')
+    .range(from, from + pageSize - 1)
+  if (error) throw error
+
+  const tenancyIds = (data ?? []).map(row => row.tenancy_id)
+  const openingResult = tenancyIds.length
+    ? await supabase
+      .from('arrears_opening')
+      .select('tenancy_id, pending_months_text, paid_till_text, updated_at')
+      .in('tenancy_id', tenancyIds)
+    : { data: [], error: null }
+  if (openingResult.error) throw openingResult.error
+
+  const openings = new Map((openingResult.data ?? []).map(row => [row.tenancy_id, row]))
+  const rows = (data ?? []).map(row => {
+    const opening = openings.get(row.tenancy_id)
+    return {
+      estate_id: row.estate_id,
+      estate_name: row.estate_name,
+      unit_id: row.unit_id,
+      unit_label: row.unit_label,
+      tenancy_id: row.tenancy_id,
+      tenant_id: row.tenant_id,
+      tenant_name: row.tenant_name,
+      monthly_rent: Number(row.monthly_rent),
+      opening_amount: Number(row.opening_amount ?? 0),
+      pending_months_text: opening?.pending_months_text ?? null,
+      paid_till_text: opening?.paid_till_text ?? null,
+      updated_at: opening?.updated_at ?? null,
+    }
+  }) satisfies ArrearsOpeningBalanceRow[]
+
+  return { rows, count: count ?? 0 }
+}
+
+export async function getArrearsOpeningBalanceTotal(filters: {
+  search?: string
+  estateId?: string
+}): Promise<number> {
+  let total = 0
+  const pageSize = 1000
+  for (let from = 0; ; from += pageSize) {
+    let query = supabase
+      .from('v_tenancy_arrears')
+      .select('tenancy_id, opening_amount')
+      .eq('is_vacated', false)
+      .order('tenancy_id')
+      .range(from, from + pageSize - 1)
+    if (filters.estateId) query = query.eq('estate_id', filters.estateId)
+    if (filters.search?.trim()) {
+      const search = filters.search.trim().replace(/[\\,%()"]/g, '\\$&')
+      query = query.or([
+        `tenant_name.ilike.%${search}%`,
+        `unit_label.ilike.%${search}%`,
+        `estate_name.ilike.%${search}%`,
+      ].join(','))
+    }
+    const { data, error } = await query
+    if (error) throw error
+    total += (data ?? []).reduce((sum, row) => sum + Number(row.opening_amount ?? 0), 0)
+    if (!data || data.length < pageSize) break
+  }
+  return total
+}
+
+export async function getArrearsOpeningCsvTenancies(): Promise<ArrearsOpeningCsvTenancy[]> {
+  type Relation<T> = T | T[]
+  type OpenTenancyRow = {
+    id: string
+    monthly_rent: number
+    unit: Relation<{
+      id: string
+      unit_label: string
+      unit_key: string
+      estate_id: string
+      estate: Relation<{ id: string; name: string }>
+    }>
+    tenant: Relation<{ id: string; full_name: string }>
+  }
+  const firstRelation = <T,>(relation: Relation<T>): T | undefined =>
+    Array.isArray(relation) ? relation[0] : relation
+  const tenants: ArrearsOpeningCsvTenancy[] = []
+  const pageSize = 1000
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from('tenancies')
+      .select(`
+        id, monthly_rent,
+        unit:units!inner(id, unit_label, unit_key, estate_id, estate:estates!inner(id, name)),
+        tenant:tenants!inner(id, full_name)
+      `)
+      .is('move_out_date', null)
+      .order('id')
+      .range(from, from + pageSize - 1)
+    if (error) throw error
+
+    for (const row of (data ?? []) as OpenTenancyRow[]) {
+      const unit = firstRelation(row.unit)
+      const estate = unit && firstRelation(unit.estate)
+      const tenant = firstRelation(row.tenant)
+      if (!unit || !estate || !tenant) {
+        throw new Error(`The tenancy ${row.id} is missing its unit, estate or tenant.`)
+      }
+      tenants.push({
+        estate_id: unit.estate_id,
+        estate_name: estate.name,
+        unit_id: unit.id,
+        unit_label: unit.unit_label,
+        unit_key: unit.unit_key,
+        tenancy_id: row.id,
+        tenant_id: tenant.id,
+        tenant_name: tenant.full_name,
+        monthly_rent: Number(row.monthly_rent),
+        opening_amount: 0,
+        pending_months_text: null,
+        paid_till_text: null,
+        updated_at: null,
+      })
+    }
+    if (!data || data.length < pageSize) break
+  }
+
+  for (let from = 0; from < tenants.length; from += 500) {
+    const chunk = tenants.slice(from, from + 500)
+    const { data, error } = await supabase
+      .from('arrears_opening')
+      .select('tenancy_id, amount, pending_months_text, paid_till_text, updated_at')
+      .in('tenancy_id', chunk.map(tenant => tenant.tenancy_id))
+    if (error) throw error
+    const openings = new Map((data ?? []).map(row => [row.tenancy_id, row]))
+    for (const tenant of chunk) {
+      const opening = openings.get(tenant.tenancy_id)
+      if (!opening) continue
+      tenant.opening_amount = Number(opening.amount ?? 0)
+      tenant.pending_months_text = opening.pending_months_text
+      tenant.paid_till_text = opening.paid_till_text
+      tenant.updated_at = opening.updated_at
+    }
+  }
+
+  return tenants.sort((a, b) =>
+    a.estate_name.localeCompare(b.estate_name) ||
+    a.unit_label.localeCompare(b.unit_label, undefined, { numeric: true }) ||
+    a.tenant_name.localeCompare(b.tenant_name)
+  )
+}
+
+function parsePaidTillDate(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : value
+}
+
+export async function upsertArrearsOpeningBalances(
+  inputs: ArrearsOpeningBalanceInput[]
+): Promise<void> {
+  if (!inputs.length) return
+  for (const input of inputs) {
+    if (!Number.isFinite(input.amount) || input.amount < 0) {
+      throw new Error('Opening balances must be zero or greater.')
+    }
+  }
+  const { error } = await supabase
+    .from('arrears_opening')
+    .upsert(inputs.map(input => ({
+      tenancy_id: input.tenancy_id,
+      as_of: ARREARS_OPENING_AS_OF,
+      amount: input.amount,
+      pending_months_text: input.pending_months_text?.trim() || null,
+      paid_till_text: input.paid_till_text?.trim() || null,
+      paid_till_date: parsePaidTillDate(input.paid_till_text?.trim() || null),
+    })), { onConflict: 'tenancy_id' })
   if (error) throw error
 }
 

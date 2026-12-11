@@ -9,15 +9,21 @@ import { ArrearsListTab } from './arrears/ArrearsListTab'
 import { FollowUpsTab } from './arrears/FollowUpsTab'
 import { EnforcementTab } from './arrears/EnforcementTab'
 import { EstateTotalsTab } from './arrears/EstateTotalsTab'
+import { OpeningBalancesTab } from './arrears/OpeningBalancesTab'
 import { RecordPaymentModal } from './arrears/RecordPaymentModal'
 import { TenantDetailDrawer } from './arrears/TenantDetailDrawer'
 import type { ArrearsTenant } from '@/types'
 
-const TABS = ['Arrears list', 'Follow-ups', 'Enforcement', 'Estate totals'] as const
-type Tab = typeof TABS[number]
+const BASE_TABS = ['Arrears list', 'Follow-ups', 'Enforcement', 'Estate totals'] as const
+const OPENING_BALANCES_TAB = 'Opening balances' as const
+type Tab = typeof BASE_TABS[number] | typeof OPENING_BALANCES_TAB
 
 export function Arrears() {
   const { profile } = useAuth()
+  const canEditOpeningBalances = profile?.role === 'finance' || profile?.role === 'manager'
+  const tabs: readonly Tab[] = canEditOpeningBalances
+    ? [...BASE_TABS, OPENING_BALANCES_TAB]
+    : BASE_TABS
   const [tab, setTab] = useState<Tab>('Arrears list')
   const [paymentTenant, setPaymentTenant] = useState<ArrearsTenant | null>(null)
   const [detailTenant, setDetailTenant] = useState<ArrearsTenant | null>(null)
@@ -56,7 +62,7 @@ export function Arrears() {
 
       <Card>
         <div role="tablist" aria-label="Arrears sections" className="flex flex-wrap gap-1 border-b border-gray-100 px-4 pt-3">
-          {TABS.map(item => (
+          {tabs.map(item => (
             <button
               key={item}
               type="button"
@@ -88,6 +94,7 @@ export function Arrears() {
             {tab === 'Follow-ups' && <FollowUpsTab/>}
             {tab === 'Enforcement' && <EnforcementTab/>}
             {tab === 'Estate totals' && <EstateTotalsTab/>}
+            {tab === 'Opening balances' && canEditOpeningBalances && <OpeningBalancesTab/>}
           </div>
         )}
       </Card>

@@ -131,6 +131,33 @@ export interface ArrearsOpeningPositionInput {
   as_of: string
   amount: number
   paid_till_date: string | null
+  paid_till_text?: string | null
+}
+
+export interface ArrearsOpeningBalanceRow {
+  estate_id: string
+  estate_name: string
+  unit_id: string
+  unit_label: string
+  tenancy_id: string
+  tenant_id: string
+  tenant_name: string
+  monthly_rent: number
+  opening_amount: number
+  pending_months_text: string | null
+  paid_till_text: string | null
+  updated_at: string | null
+}
+
+export interface ArrearsOpeningBalanceInput {
+  tenancy_id: string
+  amount: number
+  pending_months_text: string | null
+  paid_till_text: string | null
+}
+
+export interface ArrearsOpeningCsvTenancy extends ArrearsOpeningBalanceRow {
+  unit_key: string
 }
 
 export interface ArrearsFilters {

@@ -1,4 +1,4 @@
--- Run after migrations 013 and 014 in the Supabase SQL Editor.
+-- Run after all migrations through 019 in the Supabase SQL Editor.
 -- Requires one active profile for each tested role.
 begin;
 
@@ -108,7 +108,7 @@ insert into public.rent_payments (tenancy_id, amount, paid_on, entered_by)
 values (
   current_setting('test.tenancy_id')::uuid,
   100,
-  current_date,
+  date '2026-12-15',
   auth.uid()
 );
 
@@ -141,6 +141,72 @@ begin
       and payments_total = 100
   ) then
     raise exception 'FAIL: manager cannot see the fixture tenancy and payment.';
+  end if;
+end;
+$$;
+
+-- Opening balance edits must continue to include only payments after as_of.
+insert into public.rent_payments (tenancy_id, amount, paid_on, entered_by)
+values (
+  current_setting('test.tenancy_id')::uuid,
+  200,
+  date '2027-02-15',
+  auth.uid()
+);
+
+insert into public.arrears_opening (
+  tenancy_id, as_of, amount, pending_months_text, paid_till_text
+)
+values (
+  current_setting('test.tenancy_id')::uuid,
+  date '2026-12-31',
+  1000,
+  'Two months',
+  '31 December 2026'
+);
+
+do $$
+begin
+  if not exists (
+    select 1
+    from public.v_tenancy_arrears
+    where tenancy_id = current_setting('test.tenancy_id')::uuid
+      and opening_amount = 1000
+      and payments_total = 200
+      and charges_total = 1500
+      and balance = 2300
+  ) then
+    raise exception 'FAIL: opening, rent charges and post-as-of payments were not combined correctly.';
+  end if;
+end;
+$$;
+
+update public.arrears_opening
+set amount = 1500
+where tenancy_id = current_setting('test.tenancy_id')::uuid;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from public.v_tenancy_arrears
+    where tenancy_id = current_setting('test.tenancy_id')::uuid
+      and opening_amount = 1500
+      and payments_total = 200
+      and balance = 2800
+  ) then
+    raise exception 'FAIL: changing the opening amount discarded payments after as_of.';
+  end if;
+
+  if (
+    select count(*)
+    from public.app_audit_log
+    where entity_table = 'arrears_opening'
+      and coalesce(new_data->>'tenancy_id', old_data->>'tenancy_id')
+        = current_setting('test.tenancy_id')
+      and action in ('INSERT', 'UPDATE')
+  ) < 2 then
+    raise exception 'FAIL: arrears_opening audit trigger did not log its insert and update.';
   end if;
 end;
 $$;
