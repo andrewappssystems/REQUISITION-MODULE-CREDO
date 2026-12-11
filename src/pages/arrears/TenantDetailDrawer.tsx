@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input, Label, Textarea, FormField } from '@/components/ui/Input'
+import { TenantPicker } from '@/components/arrears/TenantPicker'
 import {
   getArrearsTenantDetail, createArrearsFollowup, createArrearsAdjustment,
   deleteArrearsAdjustment, updateArrearsOpeningPosition,
@@ -22,6 +23,7 @@ export function TenantDetailDrawer({
 }) {
   const queryClient = useQueryClient()
   const [followupDate, setFollowupDate] = useState(todayString())
+  const [followupTenancyId, setFollowupTenancyId] = useState(tenant.tenancy_id)
   const [byName, setByName] = useState(profile?.full_name ?? '')
   const [followupNote, setFollowupNote] = useState('')
   const [promiseDate, setPromiseDate] = useState('')
@@ -42,7 +44,10 @@ export function TenantDetailDrawer({
     }),
     onSuccess: async () => {
       setFormError(null)
-      await queryClient.invalidateQueries({ queryKey: ['arrears'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['arrears'] }),
+        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant-picker', 'vacated'] }),
+      ])
     },
   })
   const detail = useQuery({
@@ -51,7 +56,7 @@ export function TenantDetailDrawer({
   })
   const followupMutation = useMutation({
     mutationFn: () => createArrearsFollowup({
-      tenancy_id: tenant.tenancy_id,
+      tenancy_id: followupTenancyId,
       followed_up_on: followupDate,
       by_name: byName,
       note: followupNote,
@@ -65,7 +70,7 @@ export function TenantDetailDrawer({
       setPromiseAmount('')
       setFormError(null)
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant', tenant.tenancy_id] }),
+        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant', followupTenancyId] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'followups'] }),
       ])
     },
@@ -88,6 +93,7 @@ export function TenantDetailDrawer({
         queryClient.invalidateQueries({ queryKey: ['arrears', 'summary'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'enforcement'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'tenancy-options'] }),
+        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant-picker', 'vacated'] }),
       ])
     },
   })
@@ -101,6 +107,7 @@ export function TenantDetailDrawer({
         queryClient.invalidateQueries({ queryKey: ['arrears', 'summary'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'enforcement'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'tenancy-options'] }),
+        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant-picker', 'vacated'] }),
       ])
     },
   })
@@ -280,6 +287,16 @@ export function TenantDetailDrawer({
           <details className="rounded-lg border border-gray-200">
             <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-800">Add a follow-up</summary>
             <form onSubmit={submitFollowup} className="grid gap-3 border-t border-gray-100 p-4 sm:grid-cols-2">
+              <FormField className="sm:col-span-2">
+                <TenantPicker
+                  idPrefix="drawer-followup"
+                  value={followupTenancyId}
+                  initialEstateId={tenant.estate_id}
+                  initialTenancyId={tenant.tenancy_id}
+                  initialIncludeVacated={tenant.is_vacated}
+                  onChange={id => setFollowupTenancyId(id)}
+                />
+              </FormField>
               <FormField>
                 <Label required htmlFor="drawer-followup-date">Date</Label>
                 <Input id="drawer-followup-date" type="date" value={followupDate} onChange={event => setFollowupDate(event.target.value)} required/>
@@ -300,7 +317,7 @@ export function TenantDetailDrawer({
                 <Label htmlFor="drawer-promise-amount">Promise amount (UGX)</Label>
                 <Input id="drawer-promise-amount" type="number" min="0.01" step="0.01" value={promiseAmount} onChange={event => setPromiseAmount(event.target.value)}/>
               </FormField>
-              <Button type="submit" className="sm:col-span-2" disabled={followupMutation.isPending}>
+              <Button type="submit" className="sm:col-span-2" disabled={followupMutation.isPending || !followupTenancyId}>
                 {followupMutation.isPending ? 'Saving follow-up…' : 'Save follow-up'}
               </Button>
             </form>

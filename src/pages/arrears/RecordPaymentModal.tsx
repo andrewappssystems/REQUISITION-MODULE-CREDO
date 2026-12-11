@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Input, Label, Select, Textarea, FormField } from '@/components/ui/Input'
+import { TenantPicker } from '@/components/arrears/TenantPicker'
 import { usePaymentMethods } from '@/hooks/useSettings'
 import { createRentPayment } from '@/lib/api'
 import { fmtCurrency } from '@/lib/utils'
-import type { ArrearsTenant } from '@/types'
+import type { ArrearsTenant, TenantPickerOption } from '@/types'
 import { OccupancyModal } from '../occupancy/shared'
 import { ArrearsError, PaidTill, todayString } from './shared'
 
@@ -25,19 +26,23 @@ export function RecordPaymentModal({
   const [notes, setNotes] = useState('')
   const [error, setError] = useState<unknown>(null)
   const [savedTenant, setSavedTenant] = useState<ArrearsTenant | null>(null)
+  const [paymentSaved, setPaymentSaved] = useState(false)
+  const [selectedTenancyId, setSelectedTenancyId] = useState(tenant.tenancy_id)
+  const [selectedTenant, setSelectedTenant] = useState<TenantPickerOption | null>(tenant)
   const [refreshWarning, setRefreshWarning] = useState('')
 
   const mutation = useMutation({
     mutationFn: () => createRentPayment({
-      tenancy_id: tenant.tenancy_id,
+      tenancy_id: selectedTenancyId,
       amount: Number(amount),
       paid_on: paidOn,
       method: method || null,
       reference: reference.trim() || null,
       notes: notes.trim() || null,
       entered_by: enteredBy,
-    }, tenant),
+    }, selectedTenancyId === tenant.tenancy_id ? tenant : undefined),
     onSuccess: async result => {
+      setPaymentSaved(true)
       setSavedTenant(result.tenant)
       setRefreshWarning(result.refreshError ?? '')
       setError(null)
@@ -45,7 +50,8 @@ export function RecordPaymentModal({
         queryClient.invalidateQueries({ queryKey: ['arrears', 'tenancies'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'estate-subtotals'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'summary'] }),
-        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant', tenant.tenancy_id] }),
+        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant', selectedTenancyId] }),
+        queryClient.invalidateQueries({ queryKey: ['arrears', 'tenant-picker', 'vacated'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'enforcement'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'estate-totals'] }),
         queryClient.invalidateQueries({ queryKey: ['arrears', 'tenancy-options'] }),
@@ -73,11 +79,14 @@ export function RecordPaymentModal({
 
   return (
     <OccupancyModal title="Record rent payment" onClose={onClose}>
-      {savedTenant ? (
+      {paymentSaved ? (
         <div className="space-y-4">
           <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
-            Payment saved. New balance: <strong>{fmtCurrency(Number(savedTenant.balance))}</strong>.
-            {' '}Paid till: <strong><PaidTill date={savedTenant.paid_till} dueDay={savedTenant.rent_due_day}/></strong>.
+            Payment saved.
+            {savedTenant && (
+              <> New balance: <strong>{fmtCurrency(Number(savedTenant.balance))}</strong>.
+                {' '}Paid till: <strong><PaidTill date={savedTenant.paid_till} dueDay={savedTenant.rent_due_day}/></strong>.</>
+            )}
           </div>
           {refreshWarning && (
             <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
@@ -90,10 +99,26 @@ export function RecordPaymentModal({
         <form className="space-y-4" onSubmit={submit}>
           <ArrearsError error={methodsError}/>
           <ArrearsError error={error}/>
-          <div className="rounded-lg bg-gray-50 p-3 text-sm">
-            <p className="font-semibold text-gray-900">{tenant.tenant_name}</p>
-            <p className="text-gray-600">{tenant.estate_name} · {tenant.unit_label} · Balance {fmtCurrency(Number(tenant.balance))}</p>
-          </div>
+          <TenantPicker
+            idPrefix="payment"
+            value={selectedTenancyId}
+            initialEstateId={tenant.estate_id}
+            initialTenancyId={tenant.tenancy_id}
+            initialIncludeVacated={tenant.is_vacated}
+            onChange={(id, option) => {
+              setSelectedTenancyId(id)
+              setSelectedTenant(option)
+            }}
+          />
+          {selectedTenant && (
+            <div className="rounded-lg bg-gray-50 p-3 text-sm">
+              <p className="font-semibold text-gray-900">{selectedTenant.tenant_name}</p>
+              <p className="text-gray-600">
+                {selectedTenant.estate_name} · {selectedTenant.unit_label}
+                {selectedTenant.balance === undefined ? ' · Balance will refresh after payment' : ` · Balance ${fmtCurrency(Number(selectedTenant.balance))}`}
+              </p>
+            </div>
+          )}
           <FormField>
             <Label required htmlFor="arrears-payment-amount">Amount (UGX)</Label>
             <Input
@@ -125,7 +150,7 @@ export function RecordPaymentModal({
             <Label htmlFor="arrears-payment-notes">Notes</Label>
             <Textarea id="arrears-payment-notes" rows={3} value={notes} onChange={event => setNotes(event.target.value)}/>
           </FormField>
-          <Button type="submit" className="w-full" disabled={mutation.isPending || methodsLoading || !!methodsError}>
+          <Button type="submit" className="w-full" disabled={mutation.isPending || methodsLoading || !!methodsError || !selectedTenancyId}>
             {mutation.isPending ? 'Saving payment…' : 'Save payment'}
           </Button>
         </form>

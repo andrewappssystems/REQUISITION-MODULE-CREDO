@@ -111,6 +111,21 @@ export interface ArrearsTenant {
   opening_paid_till_date: string | null
 }
 
+export interface TenantPickerOption {
+  estate_id: string
+  estate_name: string
+  unit_id: string
+  unit_label: string
+  tenancy_id: string
+  tenant_id: string
+  tenant_name: string
+  phone: string | null
+  monthly_rent: number
+  rent_due_day: number
+  is_vacated: boolean
+  balance?: number
+}
+
 export interface ArrearsOpeningPositionInput {
   tenancy_id: string
   as_of: string

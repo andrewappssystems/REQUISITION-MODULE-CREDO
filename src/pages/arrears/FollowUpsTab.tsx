@@ -3,9 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Input, Label, Select, Textarea, FormField } from '@/components/ui/Input'
+import { TenantPicker } from '@/components/arrears/TenantPicker'
 import { useAuth } from '@/context/AuthContext'
 import { useEstates } from '@/hooks/useEstates'
-import { createArrearsFollowup, getArrearsFollowups, getArrearsTenancyOptions } from '@/lib/api'
+import { createArrearsFollowup, getArrearsFollowups } from '@/lib/api'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
 import { ArrearsError, EmptyState, todayString } from './shared'
 
@@ -34,10 +35,6 @@ export function FollowUpsTab() {
   const followups = useQuery({
     queryKey: ['arrears', 'followups', filters],
     queryFn: () => getArrearsFollowups(filters),
-  })
-  const tenantOptions = useQuery({
-    queryKey: ['arrears', 'tenancy-options'],
-    queryFn: getArrearsTenancyOptions,
   })
   const mutation = useMutation({
     mutationFn: () => createArrearsFollowup({
@@ -140,20 +137,13 @@ export function FollowUpsTab() {
         <Card>
           <CardBody>
             <h2 className="mb-4 text-sm font-semibold text-gray-900">Add follow-up</h2>
-            <ArrearsError error={tenantOptions.error}/>
             <ArrearsError error={formError}/>
             <form onSubmit={submit} className="space-y-3">
-              <FormField>
-                <Label required htmlFor="followup-tenant">Tenant</Label>
-                <Select id="followup-tenant" value={tenancyId} onChange={event => setTenancyId(event.target.value)} required disabled={tenantOptions.isLoading}>
-                  <option value="">Select tenant</option>
-                  {(tenantOptions.data ?? []).map(tenant => (
-                    <option key={tenant.tenancy_id} value={tenant.tenancy_id}>
-                      {tenant.estate_name} · {tenant.unit_label} · {tenant.tenant_name}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
+              <TenantPicker
+                idPrefix="followup"
+                value={tenancyId}
+                onChange={id => setTenancyId(id)}
+              />
               <FormField>
                 <Label required htmlFor="followup-date">Date</Label>
                 <Input id="followup-date" type="date" value={followedUpOn} onChange={event => setFollowedUpOn(event.target.value)} required/>
@@ -176,7 +166,7 @@ export function FollowUpsTab() {
                   <Input id="followup-promise-amount" type="number" min="0.01" step="0.01" value={promiseAmount} onChange={event => setPromiseAmount(event.target.value)}/>
                 </FormField>
               </div>
-              <Button type="submit" className="w-full" disabled={mutation.isPending || tenantOptions.isLoading || !!tenantOptions.error}>
+              <Button type="submit" className="w-full" disabled={mutation.isPending || !tenancyId}>
                 {mutation.isPending ? 'Saving follow-up…' : 'Save follow-up'}
               </Button>
             </form>

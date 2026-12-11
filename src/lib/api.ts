@@ -17,7 +17,7 @@ import type {
   UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
   ArrearsTenantDetail, ArrearsEnforcement, ArrearsOpeningPositionInput,
-  EstatePaymentTotal,
+  EstatePaymentTotal, TenantPickerOption,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -812,6 +812,112 @@ export async function getArrearsTenancyOptions(): Promise<ArrearsTenant[]> {
   return (data ?? []) as ArrearsTenant[]
 }
 
+export async function getTenantPickerOpenOptions(): Promise<{
+  estates: Array<{ id: string; name: string }>
+  tenants: TenantPickerOption[]
+}> {
+  type Relation<T> = T | T[]
+  type OpenTenancyRow = {
+    id: string
+    monthly_rent: number
+    rent_due_day: number
+    units: Relation<{
+      id: string
+      unit_label: string
+      estate_id: string
+      estates: Relation<{ id: string; name: string; active: boolean }>
+    }>
+    tenants: Relation<{ id: string; full_name: string; phone: string | null }>
+  }
+  const firstRelation = <T,>(relation: Relation<T>): T | undefined =>
+    Array.isArray(relation) ? relation[0] : relation
+  const rows: OpenTenancyRow[] = []
+  const pageSize = 1000
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from('tenancies')
+      .select(`
+        id, monthly_rent, rent_due_day,
+        units!inner(id, unit_label, estate_id, estates!inner(id, name, active)),
+        tenants!inner(id, full_name, phone)
+      `)
+      .is('move_out_date', null)
+      .eq('units.estates.active', true)
+      .order('id')
+      .range(from, from + pageSize - 1)
+    if (error) throw error
+    rows.push(...((data ?? []) as typeof rows))
+    if (!data || data.length < pageSize) break
+  }
+
+  const tenants = rows.map(row => {
+    const unit = firstRelation(row.units)
+    const estate = unit && firstRelation(unit.estates)
+    const tenant = firstRelation(row.tenants)
+    if (!unit || !estate || !tenant) {
+      throw new Error(`The tenancy ${row.id} is missing its unit, estate or tenant.`)
+    }
+    return {
+      estate_id: unit.estate_id,
+      estate_name: estate.name,
+      unit_id: unit.id,
+      unit_label: unit.unit_label,
+      tenancy_id: row.id,
+      tenant_id: tenant.id,
+      tenant_name: tenant.full_name,
+      phone: tenant.phone,
+      monthly_rent: Number(row.monthly_rent),
+      rent_due_day: Number(row.rent_due_day),
+      is_vacated: false,
+    }
+  }) satisfies TenantPickerOption[]
+  tenants.sort((a, b) =>
+    a.estate_name.localeCompare(b.estate_name) ||
+    a.unit_label.localeCompare(b.unit_label, undefined, { numeric: true }) ||
+    a.tenant_name.localeCompare(b.tenant_name)
+  )
+
+  const estates = Array.from(new Map(
+    tenants.map(tenant => [tenant.estate_id, { id: tenant.estate_id, name: tenant.estate_name }])
+  ).values()).sort((a, b) => a.name.localeCompare(b.name))
+
+  return { estates, tenants }
+}
+
+export async function getTenantPickerVacatedOptions(estateId: string): Promise<TenantPickerOption[]> {
+  const rows: ArrearsTenant[] = []
+  const pageSize = 1000
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from('v_tenancy_arrears')
+      .select('*')
+      .eq('estate_id', estateId)
+      .eq('is_vacated', true)
+      .gt('balance', 0)
+      .order('unit_label')
+      .order('tenant_name')
+      .order('tenancy_id')
+      .range(from, from + pageSize - 1)
+    if (error) throw error
+    rows.push(...((data ?? []) as ArrearsTenant[]))
+    if (!data || data.length < pageSize) break
+  }
+  return rows.map(row => ({
+    estate_id: row.estate_id,
+    estate_name: row.estate_name,
+    unit_id: row.unit_id,
+    unit_label: row.unit_label,
+    tenancy_id: row.tenancy_id,
+    tenant_id: row.tenant_id,
+    tenant_name: row.tenant_name,
+    phone: row.phone,
+    monthly_rent: Number(row.monthly_rent),
+    rent_due_day: Number(row.rent_due_day),
+    is_vacated: true,
+    balance: Number(row.balance),
+  }))
+}
+
 export async function createArrearsFollowup(input: {
   tenancy_id: string
   followed_up_on: string
@@ -837,8 +943,8 @@ export async function createRentPayment(input: {
   reference: string | null
   notes: string | null
   entered_by: string
-}, fallbackTenant: ArrearsTenant): Promise<{
-  tenant: ArrearsTenant
+}, fallbackTenant?: ArrearsTenant): Promise<{
+  tenant: ArrearsTenant | null
   refreshed: boolean
   refreshError?: string
 }> {
@@ -853,6 +959,13 @@ export async function createRentPayment(input: {
     .eq('tenancy_id', input.tenancy_id)
     .maybeSingle()
   if (data) return { tenant: data as ArrearsTenant, refreshed: true }
+  if (!fallbackTenant) {
+    return {
+      tenant: null,
+      refreshed: false,
+      refreshError: refreshError?.message ?? 'The updated tenant balance was not available.',
+    }
+  }
   const updatedBalance = Number(fallbackTenant.balance) - input.amount
   const monthsBehind = fallbackTenant.monthly_rent > 0
     ? Math.ceil(updatedBalance / fallbackTenant.monthly_rent)
