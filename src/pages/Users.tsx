@@ -9,7 +9,9 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { fmtDate } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
 import type { Profile, UserRole } from '@/types'
-import { Save } from 'lucide-react'
+import { Eye, EyeOff, Save } from 'lucide-react'
+import { deleteUser } from '@/lib/api'
+import { OccupancyModal } from './occupancy/shared'
 
 const ROLES: { value: UserRole; label: string }[] = [
   { value: 'field_officer', label: 'Field Officer' },
@@ -30,6 +32,15 @@ export function Users() {
   const [created, setCreated] = useState(false)
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({})
   const [updateError, setUpdateError] = useState('')
+  const [deleteProfile, setDeleteProfile] = useState<Profile | null>(null)
+  const [confirmEmail, setConfirmEmail] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deleteSuccess, setDeleteSuccess] = useState('')
+  const [resetProfile, setResetProfile] = useState<Profile | null>(null)
+  const [temporaryPassword, setTemporaryPassword] = useState('')
+  const [showTemporaryPassword, setShowTemporaryPassword] = useState(false)
+  const [resetError, setResetError] = useState('')
+  const [resetSuccess, setResetSuccess] = useState('')
   const { data: profiles, isLoading } = useQuery({
     queryKey: ['profiles'],
     queryFn:  getProfiles,
@@ -71,6 +82,36 @@ export function Users() {
     },
   })
 
+  const deleteMut = useMutation({
+    mutationFn: deleteUser,
+    onSuccess: async (_data, variables) => {
+      const deleted = deleteProfile
+      setDeleteProfile(null)
+      setConfirmEmail('')
+      setDeleteError('')
+      setDeleteSuccess(`${deleted?.full_name ?? 'User'} was deleted.`)
+      await qc.invalidateQueries({ queryKey: ['profiles'] })
+    },
+    onError: (error: unknown) => {
+      setDeleteError(error instanceof Error ? error.message : 'Could not delete this user.')
+    },
+  })
+
+  const resetMut = useMutation({
+    mutationFn: updateUser,
+    onSuccess: async (_data, variables) => {
+      setResetSuccess('Temporary password reset. Share it with the user privately.')
+      setResetProfile(null)
+      setTemporaryPassword('')
+      setResetError('')
+      await qc.invalidateQueries({ queryKey: ['profiles'] })
+      if (currentProfile?.id === variables.id) await refreshProfile()
+    },
+    onError: (error: unknown) => {
+      setResetError(error instanceof Error ? error.message : 'Could not reset this password.')
+    },
+  })
+
   function saveUser(profile: Profile, changes: Partial<Pick<Profile, 'role' | 'active' | 'full_name'>>) {
     const fullName = (changes.full_name ?? nameDrafts[profile.id] ?? profile.full_name).trim()
     if (!fullName) {
@@ -89,7 +130,46 @@ export function Users() {
     e.preventDefault()
     setCreated(false)
     setCreateError('')
+    if (password.length < 10) {
+      setCreateError('The temporary password must be at least 10 characters.')
+      return
+    }
     createMut.mutate({ fullName: fullName.trim(), email: email.trim(), password, role })
+  }
+
+  function openDelete(profile: Profile) {
+    setDeleteProfile(profile)
+    setConfirmEmail('')
+    setDeleteError('')
+    setDeleteSuccess('')
+  }
+
+  function openReset(profile: Profile) {
+    setResetProfile(profile)
+    setTemporaryPassword('')
+    setShowTemporaryPassword(false)
+    setResetError('')
+    setResetSuccess('')
+  }
+
+  function submitDelete(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!deleteProfile || confirmEmail !== deleteProfile.email) return
+    setDeleteError('')
+    deleteMut.mutate({ id: deleteProfile.id, confirmEmail })
+  }
+
+  function submitPasswordReset(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!resetProfile || temporaryPassword.length < 10) return
+    setResetError('')
+    resetMut.mutate({
+      id: resetProfile.id,
+      fullName: resetProfile.full_name,
+      role: resetProfile.role,
+      active: resetProfile.active,
+      newTemporaryPassword: temporaryPassword,
+    })
   }
 
   return (
@@ -135,10 +215,10 @@ export function Users() {
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 autoComplete="new-password"
-                minLength={8}
+                minLength={10}
                 required
               />
-              <span className="mt-1 text-xs text-gray-500">At least 8 characters. Share it with the user privately.</span>
+              <span className="mt-1 text-xs text-gray-500">At least 10 characters. Share it with the user privately.</span>
             </FormField>
             <FormField>
               <Label htmlFor="new-user-role" required>Access role</Label>
@@ -157,7 +237,7 @@ export function Users() {
           )}
           {created && (
             <p role="status" className="mt-4 text-sm text-green-700">
-              User created successfully. They can sign in immediately using this email and temporary password.
+              User created successfully. They can sign in using this email and temporary password, then must set their own password.
             </p>
           )}
         </form>
@@ -165,11 +245,21 @@ export function Users() {
 
       {isLoading ? <PageLoader/> : (
         <Card>
+          {deleteSuccess && (
+            <p role="status" className="border-b border-green-100 bg-green-50 px-4 py-3 text-sm text-green-800">
+              {deleteSuccess}
+            </p>
+          )}
+          {resetSuccess && (
+            <p role="status" className="border-b border-green-100 bg-green-50 px-4 py-3 text-sm text-green-800">
+              {resetSuccess}
+            </p>
+          )}
           <ScrollTable>
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
-                  {['Name','Email','Role','Active','Joined','Save'].map(h => (
+                  {['Name','Email','Role','Active','Joined','Actions'].map(h => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide">{h}</th>
                   ))}
                 </tr>
@@ -212,17 +302,27 @@ export function Users() {
                       {fmtDate(p.created_at)}
                     </td>
                     <td className="px-4 py-2.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Save changes for ${p.email}`}
-                        disabled={updateMut.isPending}
-                        onClick={() => saveUser(p, { full_name: nameDrafts[p.id] ?? p.full_name })}
-                      >
-                        <Save size={14}/>
-                        Save
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`Save changes for ${p.email}`}
+                          disabled={updateMut.isPending}
+                          onClick={() => saveUser(p, { full_name: nameDrafts[p.id] ?? p.full_name })}
+                        >
+                          <Save size={14}/>
+                          Save
+                        </Button>
+                        <Button type="button" size="sm" variant="secondary" onClick={() => openReset(p)}>
+                          Reset password
+                        </Button>
+                        {currentProfile?.id !== p.id && (
+                          <Button type="button" size="sm" variant="danger" onClick={() => openDelete(p)}>
+                            Delete
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -234,10 +334,88 @@ export function Users() {
           )}
           <div className="px-4 py-3 border-t border-gray-100 bg-gray-50 rounded-b-xl">
             <p className="text-xs text-gray-400">
-              New users are ready to sign in as soon as they are created.
+              New users can sign in as soon as they are created and must change their temporary password.
             </p>
           </div>
         </Card>
+      )}
+      {deleteProfile && (
+        <OccupancyModal title={`Delete ${deleteProfile.full_name}?`} onClose={() => {
+          if (!deleteMut.isPending) setDeleteProfile(null)
+        }}>
+          <form className="space-y-4" onSubmit={submitDelete}>
+            <p className="text-sm text-gray-700 dark:text-gray-200">
+              They can no longer sign in. Their past requests, payments and notes stay in the system under their name. This cannot be undone. To stop access but keep the account, set them to Inactive instead.
+            </p>
+            <FormField>
+              <Label htmlFor="delete-user-confirm-email" required>Type this user’s exact email: {deleteProfile.email}</Label>
+              <Input
+                id="delete-user-confirm-email"
+                type="email"
+                value={confirmEmail}
+                onChange={event => setConfirmEmail(event.target.value)}
+                autoComplete="off"
+                required
+              />
+            </FormField>
+            {deleteError && <p role="alert" className="text-sm text-red-700">{deleteError}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setDeleteProfile(null)} disabled={deleteMut.isPending}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={deleteMut.isPending || confirmEmail !== deleteProfile.email}
+              >
+                {deleteMut.isPending ? 'Deleting…' : 'Delete'}
+              </Button>
+            </div>
+          </form>
+        </OccupancyModal>
+      )}
+      {resetProfile && (
+        <OccupancyModal title={`Reset password for ${resetProfile.full_name}`} onClose={() => {
+          if (!resetMut.isPending) setResetProfile(null)
+        }}>
+          <form className="space-y-4" onSubmit={submitPasswordReset}>
+            <p className="text-sm text-gray-600 dark:text-gray-300">
+              Set a temporary password with at least 10 characters. The user will be asked to change it after signing in. Share the password privately.
+            </p>
+            <FormField>
+              <Label htmlFor="reset-user-password" required>New temporary password</Label>
+              <div className="relative">
+                <Input
+                  id="reset-user-password"
+                  type={showTemporaryPassword ? 'text' : 'password'}
+                  value={temporaryPassword}
+                  onChange={event => setTemporaryPassword(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={10}
+                  required
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  aria-label={showTemporaryPassword ? 'Hide temporary password' : 'Show temporary password'}
+                  onClick={() => setShowTemporaryPassword(value => !value)}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700"
+                >
+                  {showTemporaryPassword ? <EyeOff size={16}/> : <Eye size={16}/>}
+                </button>
+              </div>
+              {resetError && <p role="alert" className="mt-2 text-sm text-red-700">{resetError}</p>}
+            </FormField>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setResetProfile(null)} disabled={resetMut.isPending}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={resetMut.isPending || temporaryPassword.length < 10}>
+                {resetMut.isPending ? 'Resetting…' : 'Reset password'}
+              </Button>
+            </div>
+          </form>
+        </OccupancyModal>
       )}
     </div>
   )

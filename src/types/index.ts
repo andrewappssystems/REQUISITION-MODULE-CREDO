@@ -13,6 +13,7 @@ export interface Profile {
   email: string
   role: UserRole
   active: boolean
+  must_change_password: boolean
   created_at: string
   updated_at: string
 }

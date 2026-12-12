@@ -274,3 +274,71 @@ occupancy module.
    ```sql
    update profiles set role = 'manager' where email = 'andrew@credomgt.com';
    ```
+
+---
+
+## Security
+
+### Role access
+
+| Role | Access |
+|---|---|
+| `field_officer` | Submit requisitions, view their own requests and dashboard |
+| `office_staff` | Field officer access plus the Master Log, reports and revenue |
+| `manager` | Full application access, including user and settings management |
+| `finance` | Revenue, rent history and arrears; no requisitions or user management |
+| `occupancy_manager` | Occupancy module only |
+
+Only active managers can add, edit, reset passwords for, or delete user accounts.
+All signed-in users are signed out after 30 minutes without activity; a warning
+appears at 29 minutes and offers **Stay signed in**.
+
+### Passwords and account deletion
+
+Newly created users and users given a reset password must choose their own
+password at their next sign-in. Passwords must be at least 10 characters, must
+not match the user's email address, and must not consist of the same character
+repeated.
+
+Deleting a user permanently removes their sign-in account and profile. Their
+past requests, payments and notes remain, with the creator's name retained on
+the supported records. Deletion cannot be undone. Managers cannot delete their
+own account or the last active manager. To stop access without deleting the
+account or profile, set the user to **Inactive** instead.
+
+### Deploying user-management functions
+
+Set `ALLOWED_ORIGINS` to a comma-separated list of exact website origins (no
+trailing paths), including localhost when local development needs the functions:
+
+```powershell
+npx.cmd --yes supabase@latest secrets set ALLOWED_ORIGINS="https://YOUR-APP.vercel.app,http://localhost:5173" --project-ref fxnulsqgdsuuebqkdujm
+```
+
+Deploy each function to the project configured in `VITE_SUPABASE_URL`:
+
+```powershell
+npx.cmd --yes supabase@latest functions deploy create-user --project-ref fxnulsqgdsuuebqkdujm
+npx.cmd --yes supabase@latest functions deploy update-user --project-ref fxnulsqgdsuuebqkdujm
+npx.cmd --yes supabase@latest functions deploy delete-user --project-ref fxnulsqgdsuuebqkdujm
+```
+
+The security-hardening migration (the supplied **016** content) must run before
+the user-management migration (the supplied **017** content). In this
+repository, those files are named `022_security_hardening.sql` and
+`023_user_management.sql` because migration numbers 016 and 017 were already
+used. Run them in that order. Then run each applicable block in
+`supabase/tests/security_tests.sql` separately in the Supabase SQL Editor.
+
+### Supabase dashboard settings
+
+In the Supabase dashboard:
+
+1. Turn off public sign-ups under **Authentication → Settings**.
+2. Set **Site URL** to the production app origin, then add the production
+   `/reset-password` URL and local development
+   `http://localhost:5173/reset-password` under the allowed redirect URLs.
+3. Configure a custom SMTP sender under **Authentication → SMTP Settings** so
+   password recovery messages use the organization's address and branding.
+4. Enable leaked-password protection under **Authentication → Settings** if
+   the Supabase plan allows it.

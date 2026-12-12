@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard, PlusCircle, Database, CalendarRange,
+  LayoutDashboard, PlusCircle, Database, CalendarRange, KeyRound,
   Building2, TrendingUp, Settings, Users, LogOut, Moon, Sun, X, ClipboardList, Wallet
 } from 'lucide-react'
 import { signOut } from '@/lib/api'
@@ -146,6 +146,17 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
           {darkMode ? <Sun size={15}/> : <Moon size={15}/>}
           {darkMode ? 'Light mode' : 'Dark mode'}
         </button>
+        <NavLink
+          to="/change-password"
+          onClick={onClose}
+          className={({ isActive }) => cn(
+            'mb-3 flex w-full items-center gap-2 text-sm transition-colors',
+            isActive ? 'text-white' : 'text-navy-200 hover:text-white'
+          )}
+        >
+          <KeyRound size={15}/>
+          Change password
+        </NavLink>
         <button
           onClick={handleSignOut}
           className="flex items-center gap-2 text-navy-300 hover:text-white text-sm transition-colors w-full"

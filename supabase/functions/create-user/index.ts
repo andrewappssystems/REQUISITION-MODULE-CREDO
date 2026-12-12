@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { respond, isUuid } from '../_shared/security.ts'
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')
 const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')
@@ -13,20 +14,7 @@ const admin = createClient(supabaseUrl, serviceRoleKey, {
 })
 
 const roles = ['field_officer', 'office_staff', 'manager', 'finance', 'occupancy_manager'] as const
-
-function respond(request: Request, body: Record<string, string>, status = 200) {
-  const origin = request.headers.get('Origin')
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Access-Control-Allow-Origin': origin ?? '*',
-      'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Content-Type': 'application/json',
-      'Vary': 'Origin',
-    },
-  })
-}
+const MIN_PASSWORD = 10
 
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return respond(request, {})
@@ -77,8 +65,8 @@ Deno.serve(async request => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return respond(request, { error: 'Enter a valid email address.' }, 400)
   }
-  if (password.length < 8) {
-    return respond(request, { error: 'The temporary password must be at least 8 characters.' }, 400)
+  if (password.length < MIN_PASSWORD) {
+    return respond(request, { error: `The temporary password must be at least ${MIN_PASSWORD} characters.` }, 400)
   }
   if (typeof role !== 'string' || !roles.includes(role as typeof roles[number])) {
     return respond(request, { error: 'Select a valid access role.' }, 400)
@@ -99,7 +87,7 @@ Deno.serve(async request => {
 
   const { error: profileError } = await admin
     .from('profiles')
-    .update({ full_name: fullName, email, role })
+    .update({ full_name: fullName, email, role, must_change_password: true })
     .eq('id', data.user.id)
   if (profileError) {
     const { error: cleanupError } = await admin.auth.admin.deleteUser(data.user.id)
@@ -113,5 +101,5 @@ Deno.serve(async request => {
     return respond(request, { error: 'Could not finish setting up the profile. The incomplete account was removed; please try again.' }, 500)
   }
 
-  return respond(request, { message: 'User created and ready to sign in.' }, 201)
+  return respond(request, { message: 'User created. They must change the temporary password at first sign-in.' }, 201)
 })

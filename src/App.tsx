@@ -8,6 +8,8 @@ import {
 import { PageLoader }  from '@/components/ui/Spinner'
 
 const Login = lazy(() => import('@/pages/Login').then(module => ({ default: module.Login })))
+const ChangePassword = lazy(() => import('@/pages/ChangePassword').then(module => ({ default: module.ChangePassword })))
+const ResetPassword = lazy(() => import('@/pages/ResetPassword').then(module => ({ default: module.ResetPassword })))
 const Dashboard = lazy(() => import('@/pages/Dashboard').then(module => ({ default: module.Dashboard })))
 const NewRequest = lazy(() => import('@/pages/NewRequest').then(module => ({ default: module.NewRequest })))
 const MasterLog = lazy(() => import('@/pages/MasterLog').then(module => ({ default: module.MasterLog })))
@@ -35,6 +37,7 @@ function ProtectedRoute({
   requireNonOccupancy = false,
   requireOccupancyAccess = false,
   requireArrearsAccess = false,
+  allowForcedPasswordChange = false,
 }: {
   element:        React.ReactNode
   requireStaff?:  boolean
@@ -44,6 +47,7 @@ function ProtectedRoute({
   requireNonOccupancy?: boolean
   requireOccupancyAccess?: boolean
   requireArrearsAccess?: boolean
+  allowForcedPasswordChange?: boolean
 }) {
   const { loading, signedIn, profile } = useAuth()
   const isStaff   = useIsStaffOrAbove()
@@ -55,6 +59,13 @@ function ProtectedRoute({
 
   if (loading)    return <PageLoader/>
   if (!signedIn)  return <Navigate to="/login" replace/>
+  if (profile?.must_change_password && !allowForcedPasswordChange) {
+    return <Navigate
+      to="/change-password"
+      replace
+      state={{ message: 'Please set your own password to continue' }}
+    />
+  }
   if (requireOccupancyAccess && !canViewOccupancy) return <Navigate to={roleHome(profile?.role)} replace/>
   if (requireArrearsAccess && !canViewArrears) return <Navigate to={roleHome(profile?.role)} replace/>
   if (requireNonOccupancy && isOccupancyManager) return <Navigate to="/occupancy" replace/>
@@ -66,7 +77,12 @@ function ProtectedRoute({
 }
 
 function DefaultRoute() {
-  const { profile } = useAuth()
+  const { profile, loading, signedIn } = useAuth()
+  if (loading) return <PageLoader/>
+  if (!signedIn) return <Navigate to="/login" replace/>
+  if (profile?.must_change_password) {
+    return <Navigate to="/change-password" replace state={{ message: 'Please set your own password to continue' }}/>
+  }
   return <Navigate to={roleHome(profile?.role)} replace/>
 }
 
@@ -76,9 +92,11 @@ export default function App() {
       <Routes>
         {/* Public */}
         <Route path="/login" element={<Login/>}/>
+        <Route path="/reset-password" element={<ResetPassword/>}/>
 
         {/* Protected — all authenticated users */}
         <Route element={<Layout/>}>
+          <Route path="/change-password" element={<ProtectedRoute element={<ChangePassword/>} allowForcedPasswordChange/>}/>
           <Route index element={<DefaultRoute/>}/>
           <Route path="/dashboard"   element={<ProtectedRoute element={<Dashboard/>} requireNonFinance requireNonOccupancy/>}/>
           <Route path="/new-request" element={<ProtectedRoute element={<NewRequest/>} requireNonFinance requireNonOccupancy/>}/>
