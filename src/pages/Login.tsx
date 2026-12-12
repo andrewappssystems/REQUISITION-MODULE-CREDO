@@ -60,7 +60,7 @@ export function Login() {
         {/* Logo */}
         <div className="flex flex-col items-center mb-8">
           <BrandLogo variant="login"/>
-          <p className="text-gray-500 text-sm mt-2">Requisition System</p>
+          <p className="text-gray-500 text-sm mt-2">Operations System</p>
         </div>
 
         {/* Form */}
@@ -151,7 +151,7 @@ export function Login() {
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-6">
-          Credo Management Limited · Property 360°
+          Credo Management Limited
         </p>
       </div>
     </div>
