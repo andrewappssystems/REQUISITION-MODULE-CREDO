@@ -1965,9 +1965,18 @@ export async function updateUser(payload: {
   fullName: string
   role: UserRole
   active: boolean
+  newTemporaryPassword?: string
 }): Promise<void> {
   const { error } = await supabase.functions.invoke('update-user', { body: payload })
   if (error) await throwEdgeFunctionError('update-user', error)
+}
+
+export async function deleteUser(payload: {
+  id: string
+  confirmEmail: string
+}): Promise<void> {
+  const { error } = await supabase.functions.invoke('delete-user', { body: payload })
+  if (error) await throwEdgeFunctionError('delete-user', error)
 }
 
 export async function updateProfile(

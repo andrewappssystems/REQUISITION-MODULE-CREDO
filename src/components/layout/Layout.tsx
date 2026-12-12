@@ -5,10 +5,14 @@ import { Sidebar } from './Sidebar'
 import { useAuth } from '@/context/AuthContext'
 import { PageLoader } from '@/components/ui/Spinner'
 import { BrandLogo } from '@/components/ui/BrandLogo'
+import { useIdleSignOut } from '@/hooks/useIdleSignOut'
+import { OccupancyModal } from '@/pages/occupancy/shared'
+import { Button } from '@/components/ui/Button'
 
 export function Layout() {
   const { loading, signedIn } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
+  const { warning, signOutError, staySignedIn, retrySignOut } = useIdleSignOut()
   if (loading)   return <PageLoader/>
   if (!signedIn) return <Navigate to="/login" replace/>
   return (
@@ -30,6 +34,26 @@ export function Layout() {
           <Outlet/>
         </div>
       </main>
+      {warning && (
+        <OccupancyModal title="Session timeout" onClose={staySignedIn} className="max-w-md">
+          <div className="space-y-4">
+            <p className="text-sm text-gray-700 dark:text-gray-200">
+              You will be signed out in 60 seconds
+            </p>
+            {signOutError && (
+              <p role="alert" className="text-sm text-red-700">{signOutError}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              {signOutError && (
+                <Button type="button" variant="danger" onClick={retrySignOut}>
+                  Try sign out again
+                </Button>
+              )}
+              <Button type="button" onClick={staySignedIn}>Stay signed in</Button>
+            </div>
+          </div>
+        </OccupancyModal>
+      )}
     </div>
   )
 }
