@@ -7,6 +7,7 @@ import { fmtCurrency, getWeekLabel, genReqCode } from './utils'
 import {
   arrearsStatusTextForValues, calculateArrearsMath, monthDifference, monthLabel,
 } from './arrearsMath'
+import { isValidIsoDate } from './lumpSumRetirement'
 import type {
   Requisition, RequisitionInput, Estate, Category,
   PaymentMethod, RevenueInput, RevenueEntry,
@@ -19,11 +20,13 @@ import type {
   OccupancyMoveInInput, SecurityDeposit, SecurityDepositInput,
   UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
-  ArrearsTenantDetail, ArrearsEnforcement, ArrearsPdfData, ArrearsPdfTenant,
+  ArrearsTenantDetail, AgentPerformanceEstate, ArrearsPdfData, ArrearsPdfTenant,
   ArrearsPdfFollowup,
   ArrearsOpeningBalanceRow,
-  EstatePaymentTotal, TenantPickerOption, PeriodSummaryRow, PeriodMarkupRequest,
+  EstateCollectedByEstate, CollectionAgent, CollectionAgentInput, TenantPickerOption,
+  PeriodSummaryRow, PeriodMarkupRequest,
   AppAuditEvent, AppAuditFilters, AppAuditLookups, AppAuditPage,
+  EstateDeactivationPreview, InactiveEstateSummary,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -58,12 +61,58 @@ export async function getCurrentProfile(): Promise<Profile | null> {
 
 // ── Estates ───────────────────────────────────────────────────
 
-export async function getEstates(activeOnly = false): Promise<Estate[]> {
+export async function getEstates(activeOnly = true): Promise<Estate[]> {
   let q = supabase.from('estates').select('*').order('name')
   if (activeOnly) q = q.eq('active', true)
   const { data, error } = await q
   if (error) throw error
   return data ?? []
+}
+
+export async function getEstateDeactivationPreview(estateId: string): Promise<EstateDeactivationPreview> {
+  const { data, error } = await supabase.rpc('estate_deactivation_preview', {
+    p_estate_id: estateId,
+  })
+  if (error) throw error
+  if (!data) throw new Error('The estate deactivation preview was not returned.')
+  return {
+    occupied_tenants: Number(data.occupied_tenants),
+    tenants_owing: Number(data.tenants_owing),
+    total_arrears: Number(data.total_arrears),
+    pending_requests: Number(data.pending_requests),
+  }
+}
+
+export async function deactivateEstate(
+  estateId: string,
+  reason: string,
+  confirmName: string,
+): Promise<void> {
+  const { error } = await supabase.rpc('deactivate_estate', {
+    p_estate_id: estateId,
+    p_reason: reason,
+    p_confirm_name: confirmName,
+  })
+  if (error) throw error
+}
+
+export async function reactivateEstate(estateId: string): Promise<void> {
+  const { error } = await supabase.rpc('reactivate_estate', {
+    p_estate_id: estateId,
+  })
+  if (error) throw error
+}
+
+export async function getInactiveEstatesSummary(): Promise<InactiveEstateSummary[]> {
+  const { data, error } = await supabase.rpc('inactive_estates_summary')
+  if (error) throw error
+  return (data ?? []).map((row: InactiveEstateSummary) => ({
+    ...row,
+    units: Number(row.units),
+    occupied_tenants: Number(row.occupied_tenants),
+    tenants_owing: Number(row.tenants_owing),
+    total_arrears: Number(row.total_arrears),
+  }))
 }
 
 export async function createEstate(payload: Partial<Estate>): Promise<Estate> {
@@ -226,6 +275,31 @@ export async function getRevenueEntries(estateId?: string): Promise<RevenueEntry
   }))
 }
 
+export async function getLumpSumEndDate(): Promise<string> {
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', 'lump_sum_end_date')
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return '2027-01-01'
+  if (typeof data.value !== 'string'
+      || (data.value !== '' && !isValidIsoDate(data.value))) {
+    throw new Error('The lump-sum retirement date setting is invalid.')
+  }
+  return data.value
+}
+
+export async function setLumpSumEndDate(value: string): Promise<void> {
+  if (value !== '' && !isValidIsoDate(value)) {
+    throw new Error('Choose a valid retirement date or Never retire.')
+  }
+  const { error } = await supabase
+    .from('app_settings')
+    .upsert({ key: 'lump_sum_end_date', value }, { onConflict: 'key' })
+  if (error) throw error
+}
+
 export async function createRevenueEntry(
   input: RevenueInput,
   userId: string
@@ -251,14 +325,6 @@ export async function updateRevenueEntry(
     .single()
   if (error) throw error
   return data
-}
-
-export async function deleteRevenueEntry(id: string): Promise<void> {
-  const { error } = await supabase
-    .from('revenue_entries')
-    .delete()
-    .eq('id', id)
-  if (error) throw error
 }
 
 // ── Occupancy ─────────────────────────────────────────────────
@@ -760,23 +826,21 @@ export async function getArrearsPage(filters: ArrearsFilters): Promise<ArrearsPa
   return { rows: (data ?? []) as ArrearsTenant[], count: count ?? 0 }
 }
 
-export async function getArrearsAgentNames(): Promise<string[]> {
+export async function getArrearsPdfAgents(): Promise<CollectionAgent[]> {
   const { data, error } = await supabase
-    .from('estate_enforcement')
-    .select('agent_name')
-    .not('agent_name', 'is', null)
+    .from('collection_agents')
+    .select('*')
+    .eq('active', true)
+    .order('name')
   if (error) throw error
-  const names = (data ?? [])
-    .map(row => row.agent_name?.trim())
-    .filter((name): name is string => !!name)
-  return [...new Map(names.map(name => [name.toLocaleLowerCase(), name])).values()]
-    .sort((a, b) => a.localeCompare(b))
+  return (data ?? []) as CollectionAgent[]
 }
 
 export async function getArrearsPdfData(): Promise<ArrearsPdfData> {
   const [estatesResult, enforcementResult] = await Promise.all([
-    supabase.from('estates').select('id, name').order('name'),
-    supabase.from('estate_enforcement').select('estate_id, agent_name'),
+    supabase.from('estates').select('id, name').eq('active', true).order('name'),
+    supabase.from('estate_enforcement')
+      .select('estate_id, agent_id, agent:collection_agents(name)'),
   ])
   if (estatesResult.error) throw estatesResult.error
   if (enforcementResult.error) throw enforcementResult.error
@@ -829,10 +893,13 @@ export async function getArrearsPdfData(): Promise<ArrearsPdfData> {
     }
   }
 
-  const agentsByEstate = new Map((enforcementResult.data ?? []).map(row => [
-    row.estate_id,
-    row.agent_name?.trim() || null,
-  ]))
+  const agentsByEstate = new Map((enforcementResult.data ?? []).map(row => {
+    const agent = Array.isArray(row.agent) ? row.agent[0] : row.agent
+    return [row.estate_id, {
+      agent_id: row.agent_id,
+      agent_name: agent?.name ?? null,
+    }] as const
+  }))
   const tenantsByEstate = new Map<string, ArrearsPdfTenant[]>()
   for (const row of arrearsRows) {
     const tenants = tenantsByEstate.get(row.estate_id) ?? []
@@ -848,7 +915,8 @@ export async function getArrearsPdfData(): Promise<ArrearsPdfData> {
     estates: (estatesResult.data ?? []).map(estate => ({
       estate_id: estate.id,
       estate_name: estate.name,
-      agent_name: agentsByEstate.get(estate.id) ?? null,
+      agent_id: agentsByEstate.get(estate.id)?.agent_id ?? null,
+      agent_name: agentsByEstate.get(estate.id)?.agent_name ?? null,
       tenants: tenantsByEstate.get(estate.id) ?? [],
     })),
   }
@@ -1344,60 +1412,96 @@ export async function getArrearsOpeningBalancePage(filters: {
   }
 }
 
-export async function getArrearsEnforcement(): Promise<ArrearsEnforcement[]> {
-  const [estatesResult, tenancyResult] = await Promise.all([
-    supabase.from('v_estate_arrears')
-      .select('estate_id, estate_name, tenants_in_arrears, total_positive_balance, agent_name')
-      .gt('tenants_in_arrears', 0)
-      .order('estate_name'),
-    supabase.from('v_tenancy_arrears')
-      .select('estate_id, months_behind')
-      .gt('balance', 0)
-      .neq('status', 'not_set')
-      .gte('months_behind', 1),
-  ])
-  if (estatesResult.error) throw estatesResult.error
-  if (tenancyResult.error) throw tenancyResult.error
-  const worstByEstate = new Map<string, number>()
-  for (const row of tenancyResult.data ?? []) {
-    worstByEstate.set(row.estate_id, Math.max(
-      worstByEstate.get(row.estate_id) ?? 0,
-      Number(row.months_behind)
-    ))
-  }
-  return (estatesResult.data ?? []).map(row => ({
-    ...row,
-    tenants_in_arrears: Number(row.tenants_in_arrears),
-    total_positive_balance: Number(row.total_positive_balance),
-    worst_months_behind: worstByEstate.get(row.estate_id) ?? 0,
-  })) as ArrearsEnforcement[]
+export async function getCollectionAgents(includeInactive = true): Promise<CollectionAgent[]> {
+  let query = supabase.from('collection_agents').select('*').order('name')
+  if (!includeInactive) query = query.eq('active', true)
+  const { data, error } = await query
+  if (error) throw error
+  return (data ?? []) as CollectionAgent[]
 }
 
-export async function saveCollectionAgent(estateId: string, agentName: string): Promise<void> {
-  const { error } = await supabase.from('estate_enforcement').upsert({
-    estate_id: estateId,
-    agent_name: agentName.trim() || null,
+export async function getCollectionAgentAssignmentCounts(): Promise<Record<string, number>> {
+  const { data, error } = await supabase
+    .from('estate_enforcement')
+    .select('agent_id')
+    .not('agent_id', 'is', null)
+  if (error) throw error
+  return (data ?? []).reduce((counts, row) => {
+    counts[row.agent_id] = (counts[row.agent_id] ?? 0) + 1
+    return counts
+  }, {} as Record<string, number>)
+}
+
+export async function createCollectionAgent(input: CollectionAgentInput): Promise<void> {
+  const { error } = await supabase.from('collection_agents').insert({
+    name: input.name.trim(),
+    phone: input.phone?.trim() || null,
   })
   if (error) throw error
 }
 
-export async function getEstatePaymentTotals(from: string, to: string): Promise<EstatePaymentTotal[]> {
+export async function updateCollectionAgent(id: string, input: CollectionAgentInput): Promise<void> {
+  const { error } = await supabase.from('collection_agents').update({
+    name: input.name.trim(),
+    phone: input.phone?.trim() || null,
+  }).eq('id', id)
+  if (error) throw error
+}
+
+export async function setCollectionAgentActive(id: string, active: boolean): Promise<void> {
+  const { error } = await supabase.from('collection_agents').update({ active }).eq('id', id)
+  if (error) throw error
+}
+
+export async function bulkAssignEstates(agentId: string, estateIds: string[]): Promise<void> {
+  const { error } = await supabase.rpc('bulk_assign_estates', {
+    p_agent_id: agentId,
+    p_estate_ids: estateIds,
+  })
+  if (error) throw error
+}
+
+export async function unassignEstates(estateIds: string[]): Promise<void> {
+  const { error } = await supabase.rpc('unassign_estates', { p_estate_ids: estateIds })
+  if (error) throw error
+}
+
+export async function getAgentPerformance(from: string, to: string): Promise<AgentPerformanceEstate[]> {
+  const { data, error } = await supabase.rpc('agent_performance', {
+    p_from: from,
+    p_to: to,
+  })
+  if (error) throw error
+  return (data ?? []).map((row: AgentPerformanceEstate) => ({
+    ...row,
+    units_total: Number(row.units_total),
+    occupied_units: Number(row.occupied_units),
+    rent_roll: Number(row.rent_roll),
+    collected: Number(row.collected),
+    collected_pct: Number(row.collected_pct),
+    tenants_total: Number(row.tenants_total),
+    tenants_owing: Number(row.tenants_owing),
+    arrears_outstanding: Number(row.arrears_outstanding),
+  }))
+}
+
+export async function getEstateCollectedByEstate(from: string, to: string): Promise<EstateCollectedByEstate[]> {
   const [totalsResult, estatesResult] = await Promise.all([
-    supabase.rpc('estate_payment_totals', { p_from: from, p_to: to }),
-    supabase.from('v_estate_arrears').select('estate_id, estate_name'),
+    supabase.rpc('estate_collected_by_estate', { p_from: from, p_to: to }),
+    supabase.from('estates').select('id, name').eq('active', true),
   ])
   if (totalsResult.error) throw totalsResult.error
   if (estatesResult.error) throw estatesResult.error
-  const nameById = new Map((estatesResult.data ?? []).map((row: { estate_id: string; estate_name: string }) =>
-    [row.estate_id, row.estate_name]
+  const nameById = new Map((estatesResult.data ?? []).map((row: { id: string; name: string }) =>
+    [row.id, row.name]
   ))
-  return (totalsResult.data ?? []).map((row: Omit<EstatePaymentTotal, 'estate_name'>) => ({
+  return (totalsResult.data ?? []).map((row: Omit<EstateCollectedByEstate, 'estate_name'>) => ({
     ...row,
     estate_name: nameById.get(row.estate_id) ?? row.estate_id,
-    tenant_payments_total: Number(row.tenant_payments_total),
-    rent_collected_logged: Number(row.rent_collected_logged),
-    difference: Number(row.difference),
-  })) as EstatePaymentTotal[]
+    lump_sum_amount: Number(row.lump_sum_amount),
+    tenant_payment_amount: Number(row.tenant_payment_amount),
+    collected_amount: Number(row.collected_amount),
+  })) as EstateCollectedByEstate[]
 }
 
 // ── Dashboard ─────────────────────────────────────────────────
@@ -1439,19 +1543,13 @@ type PeriodRequestSummaryRow = {
   estate: ApiRelation<{ id: string; name: string }>
 }
 
-type PeriodRevenueSummaryRow = {
-  estate_id: string
-  amount: number | string
-  estate: ApiRelation<{ name: string }>
-}
-
 export async function getPeriodSummary(
   from: string,
   to: string,
   includeArrears: boolean,
 ): Promise<PeriodSummaryRow[]> {
   const { fromTimestamp, toExclusiveTimestamp } = getPeriodTimestampRange(from, to)
-  const [requestsResult, revenueResult] = await Promise.all([
+  const [requestsResult, collections] = await Promise.all([
     supabase
       .from('requisitions')
       .select('estate_id, subtotal, estate:estates!inner(id, name)')
@@ -1459,14 +1557,9 @@ export async function getPeriodSummary(
       .eq('status', 'Pending')
       .gte('submitted_at', fromTimestamp)
       .lt('submitted_at', toExclusiveTimestamp),
-    supabase
-      .from('revenue_entries')
-      .select('estate_id, amount, estate:estates!inner(name)')
-      .lte('period_from', to)
-      .gte('period_to', from),
+    getEstateCollectedByEstate(from, to),
   ])
   if (requestsResult.error) throw requestsResult.error
-  if (revenueResult.error) throw revenueResult.error
 
   const grouped = new Map<string, PeriodSummaryRow>()
   const ensureEstate = (estateId: string, estateName: string) => {
@@ -1489,9 +1582,10 @@ export async function getPeriodSummary(
     const estate = firstRelation(row.estate, 'request estate')
     ensureEstate(row.estate_id, estate.name).requests_total += Number(row.subtotal)
   }
-  for (const row of (revenueResult.data ?? []) as PeriodRevenueSummaryRow[]) {
-    const estate = firstRelation(row.estate, 'revenue estate')
-    ensureEstate(row.estate_id, estate.name).rent_collected += Number(row.amount)
+  for (const row of collections) {
+    if (row.collected_amount !== 0 || grouped.has(row.estate_id)) {
+      ensureEstate(row.estate_id, row.estate_name).rent_collected = row.collected_amount
+    }
   }
 
   if (includeArrears) {
@@ -1571,7 +1665,7 @@ export async function getPeriodReport(
 ): Promise<ReportEstate[]> {
   const { fromTimestamp, toExclusiveTimestamp } = getPeriodTimestampRange(from, to)
 
-  const [requestsResult, revenueResult] = await Promise.all([
+  const [requestsResult, collections] = await Promise.all([
     supabase
       .from('requisitions')
       .select(`
@@ -1585,15 +1679,10 @@ export async function getPeriodReport(
       .gte('submitted_at', fromTimestamp)
       .lt('submitted_at', toExclusiveTimestamp)
       .order('submitted_at'),
-    supabase
-      .from('revenue_entries')
-      .select('estate_id, amount')
-      .lte('period_from', to)
-      .gte('period_to', from),
+    getEstateCollectedByEstate(from, to),
   ])
 
   if (requestsResult.error) throw requestsResult.error
-  if (revenueResult.error) throw revenueResult.error
 
   const grouped = new Map<string, ReportEstate>()
   for (const row of requestsResult.data ?? []) {
@@ -1631,9 +1720,21 @@ export async function getPeriodReport(
     group.estate_total += Number(row.subtotal)
   }
 
-  for (const entry of revenueResult.data ?? []) {
-    const group = grouped.get(entry.estate_id)
-    if (group) group.rent_collected += Number(entry.amount)
+  for (const collection of collections) {
+    if (collection.collected_amount === 0 && !grouped.has(collection.estate_id)) continue
+    let group = grouped.get(collection.estate_id)
+    if (!group) {
+      group = {
+        estate_id: collection.estate_id,
+        estate_name: collection.estate_name,
+        rent_collected: 0,
+        req_count: 0,
+        estate_total: 0,
+        requests: [],
+      }
+      grouped.set(collection.estate_id, group)
+    }
+    group.rent_collected = collection.collected_amount
   }
 
   return [...grouped.values()]
@@ -1725,6 +1826,7 @@ export async function getAppAuditLookups(events: AppAuditEvent[]): Promise<AppAu
   ])]
   const categoryIds = valuesFor('category_id')
   const paymentMethodIds = valuesFor('payment_method_id')
+  const agentIds = valuesFor('agent_id')
   const profileIds = [...new Set([
     ...valuesFor('requested_by'),
     ...valuesFor('approved_by'),
@@ -1732,9 +1834,11 @@ export async function getAppAuditLookups(events: AppAuditEvent[]): Promise<AppAu
     ...valuesFor('created_by'),
     ...valuesFor('deleted_by'),
     ...valuesFor('changed_by'),
+    ...valuesFor('assigned_by'),
+    ...valuesFor('deactivated_by'),
   ])]
 
-  const [estates, units, tenants, tenancies, categories, paymentMethods, profiles] = await Promise.all([
+  const [estates, units, tenants, tenancies, categories, paymentMethods, agents, profiles] = await Promise.all([
     loadAuditLookupBatches(estateIds, batch =>
       supabase.from('estates').select('id, name').in('id', batch)),
     loadAuditLookupBatches(unitIds, batch =>
@@ -1749,6 +1853,8 @@ export async function getAppAuditLookups(events: AppAuditEvent[]): Promise<AppAu
       supabase.from('categories').select('id, name').in('id', batch)),
     loadAuditLookupBatches(paymentMethodIds, batch =>
       supabase.from('payment_methods').select('id, name').in('id', batch)),
+    loadAuditLookupBatches(agentIds, batch =>
+      supabase.from('collection_agents').select('id, name').in('id', batch)),
     loadAuditLookupBatches(profileIds, batch =>
       supabase.from('profiles').select('id, full_name').in('id', batch)),
   ])
@@ -1796,12 +1902,15 @@ export async function getAppAuditLookups(events: AppAuditEvent[]): Promise<AppAu
     tenancy_id: tenancyLabels,
     category_id: asMap(categories as Array<{ id: number; name: string }>),
     payment_method_id: asMap(paymentMethods as Array<{ id: number; name: string }>),
+    agent_id: asMap(agents as Array<{ id: string; name: string }>),
     requested_by: profileMap,
     approved_by: profileMap,
     entered_by: profileMap,
     created_by: profileMap,
     deleted_by: profileMap,
     changed_by: profileMap,
+    assigned_by: profileMap,
+    deactivated_by: profileMap,
   }
   return { byField, tenancyParts }
 }

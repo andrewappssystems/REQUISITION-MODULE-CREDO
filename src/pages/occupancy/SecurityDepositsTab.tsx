@@ -39,7 +39,7 @@ function DepositFormModal({
   deposit?: SecurityDeposit
   onClose: () => void
 }) {
-  const { data: estates = [], error: estatesError } = useEstates(false)
+  const { data: estates = [], error: estatesError } = useEstates(true)
   const create = useCreateSecurityDeposit()
   const update = useUpdateSecurityDeposit()
   const [form, setForm] = useState<SecurityDepositInput>(() => deposit ? ({

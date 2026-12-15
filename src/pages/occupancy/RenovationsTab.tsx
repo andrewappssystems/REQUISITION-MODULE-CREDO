@@ -34,7 +34,7 @@ function RenovationFormModal({
   renovation?: UnitRenovation
   onClose: () => void
 }) {
-  const { data: estates = [], error: estatesError } = useEstates(false)
+  const { data: estates = [], error: estatesError } = useEstates(true)
   const create = useCreateUnitRenovation()
   const update = useUpdateUnitRenovation()
   const [form, setForm] = useState<UnitRenovationInput>(() => renovation ? ({

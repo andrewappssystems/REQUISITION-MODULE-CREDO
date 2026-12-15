@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard, PlusCircle, Database, CalendarRange, KeyRound,
+  LayoutDashboard, PlusCircle, Database, CalendarRange, KeyRound, Archive,
   Building2, TrendingUp, Settings, Users, LogOut, Moon, Sun, X, ClipboardList, Wallet
 } from 'lucide-react'
 import { signOut } from '@/lib/api'
@@ -11,6 +11,8 @@ import {
 } from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
 import { BrandLogo } from '@/components/ui/BrandLogo'
+import { useLumpSumEndDate } from '@/hooks/useSettings'
+import { isLumpSumRetired } from '@/lib/lumpSumRetirement'
 
 const ROLE_LABELS: Record<string, string> = {
   field_officer: 'Field Officer',
@@ -39,6 +41,7 @@ const NAV: NavItem[] = [
   { to: '/occupancy',   label: 'Occupancy',      icon: <Building2 size={18}/>,    managerOrOccupancy: true },
   { to: '/arrears',     label: 'Arrears',        icon: <Wallet size={18}/>,       managerOrFinance: true },
   { to: '/estates',     label: 'Properties',     icon: <Building2 size={18}/>,    managerOnly: true },
+  { to: '/inactive-properties', label: 'Inactive properties', icon: <Archive size={18}/>, managerOnly: true },
   { to: '/settings',    label: 'Settings',       icon: <Settings size={18}/>,     managerOnly: true },
   { to: '/users',       label: 'Users',          icon: <Users size={18}/>,        managerOnly: true },
   { to: '/activity',    label: 'Activity Log',   icon: <ClipboardList size={18}/>, managerOnly: true },
@@ -52,6 +55,8 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const isOccupancyManager = useIsOccupancyManager()
   const canViewOccupancy = useCanViewOccupancy()
   const canViewArrears = useCanViewArrears()
+  const lumpSumEndDateQuery = useLumpSumEndDate()
+  const lumpSumsRetired = isLumpSumRetired(lumpSumEndDateQuery.data)
   const navigate    = useNavigate()
   const [darkMode, setDarkMode] = useState(() => {
     try {
@@ -81,7 +86,11 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
     if (item.managerOrOccupancy) return canViewOccupancy
     if (item.managerOrFinance) return canViewArrears
     if (item.managerOnly) return isManager
-    if (item.to === '/revenue') return isStaff || isFinance
+    if (item.to === '/revenue') {
+      return lumpSumEndDateQuery.data !== undefined
+        && !lumpSumsRetired
+        && (isStaff || isFinance)
+    }
     if (item.staffOnly)   return isStaff
     if (profile?.role === 'finance') return false
     return true

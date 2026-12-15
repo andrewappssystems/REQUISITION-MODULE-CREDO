@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { getEstates } from '@/lib/api'
 
-export function useEstates(activeOnly = false) {
+export function useEstates(activeOnly = true) {
   return useQuery({
     queryKey: ['estates', activeOnly],
     queryFn:  () => getEstates(activeOnly),

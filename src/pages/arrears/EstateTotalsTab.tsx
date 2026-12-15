@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Card, CardBody } from '@/components/ui/Card'
 import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input, Label, FormField } from '@/components/ui/Input'
-import { getEstatePaymentTotals } from '@/lib/api'
+import { getEstateCollectedByEstate } from '@/lib/api'
 import { fmtCurrency } from '@/lib/utils'
 import { ArrearsError, EmptyState } from './shared'
 import { useState } from 'react'
@@ -23,7 +23,7 @@ export function EstateTotalsTab() {
   const [to, setTo] = useState(monthEnd)
   const totals = useQuery({
     queryKey: ['arrears', 'estate-totals', from, to],
-    queryFn: () => getEstatePaymentTotals(from, to),
+    queryFn: () => getEstateCollectedByEstate(from, to),
     enabled: !!from && !!to && from <= to,
   })
 
@@ -53,7 +53,7 @@ export function EstateTotalsTab() {
             <ScrollTable>
             <table className="w-full min-w-[720px] text-sm">
               <thead><tr className="bg-navy-600 text-white">
-                {['Estate', 'Tenant payments', 'Rent collected logged', 'Difference'].map(label => (
+                {['Estate', 'Lump sums', 'Tenant payments', 'Total collected', 'Difference'].map(label => (
                   <th key={label} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide">{label}</th>
                 ))}
               </tr></thead>
@@ -63,10 +63,11 @@ export function EstateTotalsTab() {
                     <td className="px-4 py-3 font-medium">
                       <Link to="/revenue" className="text-navy-700 hover:underline">{row.estate_name}</Link>
                     </td>
-                    <td className="px-4 py-3">{fmtCurrency(row.tenant_payments_total)}</td>
-                    <td className="px-4 py-3">{fmtCurrency(row.rent_collected_logged)}</td>
-                    <td className={`px-4 py-3 font-semibold ${row.difference < 0 ? 'text-red-700' : row.difference > 0 ? 'text-green-700' : 'text-gray-700'}`}>
-                      {fmtCurrency(row.difference)}
+                    <td className="px-4 py-3">{fmtCurrency(row.lump_sum_amount)}</td>
+                    <td className="px-4 py-3">{fmtCurrency(row.tenant_payment_amount)}</td>
+                    <td className="px-4 py-3 font-medium">{fmtCurrency(row.collected_amount)}</td>
+                    <td className={`px-4 py-3 font-semibold ${row.tenant_payment_amount - row.lump_sum_amount < 0 ? 'text-red-700' : row.tenant_payment_amount - row.lump_sum_amount > 0 ? 'text-green-700' : 'text-gray-700'}`}>
+                      {fmtCurrency(row.tenant_payment_amount - row.lump_sum_amount)}
                     </td>
                   </tr>
                 ))}
@@ -76,7 +77,7 @@ export function EstateTotalsTab() {
           </CardBody>
         )}
       </Card>
-      <p className="text-xs text-gray-500">Read-only reconciliation; existing Rent Collected entries are unchanged.</p>
+      <p className="text-xs text-gray-500">Collected amounts follow the configured lump-sum end date. Historical entries are retained.</p>
     </div>
   )
 }

@@ -25,9 +25,31 @@ export interface Estate {
   location: string | null
   property_type: PropertyType
   active: boolean
+  deactivated_at: string | null
+  deactivated_by: string | null
+  deactivation_reason: string | null
   notes: string | null
   created_at: string
   updated_at: string
+}
+
+export interface EstateDeactivationPreview {
+  occupied_tenants: number
+  tenants_owing: number
+  total_arrears: number
+  pending_requests: number
+}
+
+export interface InactiveEstateSummary {
+  estate_id: string
+  estate_name: string
+  units: number
+  occupied_tenants: number
+  tenants_owing: number
+  total_arrears: number
+  deactivated_at: string | null
+  deactivated_by_name: string | null
+  deactivation_reason: string | null
 }
 
 export interface OccupancyEstateSummary {
@@ -152,6 +174,7 @@ export interface ArrearsPdfTenant extends ArrearsTenant {
 export interface ArrearsPdfEstate {
   estate_id: string
   estate_name: string
+  agent_id: string | null
   agent_name: string | null
   tenants: ArrearsPdfTenant[]
 }
@@ -269,21 +292,42 @@ export interface ArrearsTenantDetail {
   followups: ArrearsFollowup[]
 }
 
-export interface ArrearsEnforcement {
+export interface AgentPerformanceEstate {
   estate_id: string
   estate_name: string
-  tenants_in_arrears: number
-  total_positive_balance: number
+  agent_id: string | null
   agent_name: string | null
-  worst_months_behind: number
+  units_total: number
+  occupied_units: number
+  rent_roll: number
+  collected: number
+  collected_pct: number
+  tenants_total: number
+  tenants_owing: number
+  arrears_outstanding: number
 }
 
-export interface EstatePaymentTotal {
+export interface CollectionAgent {
+  id: string
+  name: string
+  phone: string | null
+  notes: string | null
+  active: boolean
+  profile_id: string | null
+  created_at: string
+}
+
+export interface CollectionAgentInput {
+  name: string
+  phone: string | null
+}
+
+export interface EstateCollectedByEstate {
   estate_id: string
   estate_name: string
-  tenant_payments_total: number
-  rent_collected_logged: number
-  difference: number
+  lump_sum_amount: number
+  tenant_payment_amount: number
+  collected_amount: number
 }
 
 export type OccupancyStatusFilter = 'all' | 'occupied' | 'vacant'

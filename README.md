@@ -121,9 +121,21 @@ Existing Req IDs (REQ-2026-W34-001 etc.) copy straight across — nothing renumb
 |---|---|
 | `field_officer` | Submit requests, view own submissions, dashboard |
 | `office_staff` | All above + full Master Log, Report View, Revenue |
-| `manager` | Everything + Properties, Settings, Users management |
+| `manager` | Everything + Properties, Inactive Properties, Settings, Users management |
 | `finance` | Revenue entry and rent history only |
 | `occupancy_manager` | Occupancy module |
+
+### Rent collection cut-over
+
+If `app_settings.lump_sum_end_date` is missing, lump-sum collections retire on 1 January 2027. Managers can change the date or select **Never retire** in Settings; each change is audited. Lump sums count only before the configured date, and tenant payments count from that date onward. After cut-over, Rent Collected is hidden from staff and finance, while managers can view its read-only history in Settings. Existing lump-sum entries are retained.
+
+### Inactive properties
+
+Managers can deactivate a property from **Properties** after reviewing its
+impact, confirming its name, and recording a reason. The property and its
+associated operational data are hidden from other screens, reports, and totals;
+no business records are deleted. Managers can review the retained summary and
+reactivate the property from **Inactive properties**.
 
 ---
 
@@ -145,7 +157,8 @@ src/
     pdfSummary.ts, pdfMarkup.ts
                  Summary and markup-analysis PDF reports
   pages/        Login, Dashboard, NewRequest, MasterLog,
-                ReportView, Revenue, Estates, Settings, Users
+                ReportView, Revenue, Estates, InactiveProperties,
+                Settings, Users
   types/        All TypeScript interfaces
 supabase/
   migrations/   001_schema  002_functions  003_rls  004_views
