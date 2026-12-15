@@ -1,22 +1,31 @@
+import { Boxes, Check, Pencil, X } from 'lucide-react'
 import { useState } from 'react'
-import { Check, Pencil, X } from 'lucide-react'
 import { useEstates } from '@/hooks/useEstates'
-import { useUpdateOccupancyUnit, useVacantOccupancyUnitsPage } from '@/hooks/useOccupancy'
+import {
+  useOccupancyOverview, useUpdateOccupancyUnit, useVacantOccupancyUnitsPage,
+} from '@/hooks/useOccupancy'
+import { useAuth } from '@/context/AuthContext'
 import { Card } from '@/components/ui/Card'
 import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import { fmtCurrency } from '@/lib/utils'
-import type { OccupancyUnit } from '@/types'
+import type { Estate, OccupancyUnit } from '@/types'
 import { EmptyState, ListLoading, OccupancyError, Pagination } from './shared'
+import { OnboardUnitsModal } from './OnboardUnitsModal'
 
 export function VacantUnitsTab() {
   const { data: estates, isLoading: estatesLoading, error: estatesError } = useEstates(true)
+  const { data: summaries, isLoading: summaryLoading, error: summaryError } = useOccupancyOverview()
+  const { profile } = useAuth()
+  const canManageOccupancy = profile?.role === 'manager' || profile?.role === 'occupancy_manager'
+  const canOnboard = canManageOccupancy || profile?.role === 'finance'
   const [estateId, setEstateId] = useState('')
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<OccupancyUnit | null>(null)
   const [description, setDescription] = useState('')
   const [listedRent, setListedRent] = useState('')
+  const [onboardingEstate, setOnboardingEstate] = useState<Estate | null>(null)
   const mutation = useUpdateOccupancyUnit()
   const { data, isLoading, error } = useVacantOccupancyUnitsPage(estateId || undefined, page)
 
@@ -39,6 +48,7 @@ export function VacantUnitsTab() {
   return (
     <div className="space-y-4">
       <OccupancyError error={estatesError}/>
+      <OccupancyError error={summaryError}/>
       <OccupancyError error={error}/>
       <OccupancyError error={mutation.error}/>
       <Card className="p-4">
@@ -60,7 +70,35 @@ export function VacantUnitsTab() {
             <option key={estate.id} value={estate.id}>{estate.name}</option>
           ))}
         </Select>
+        {canOnboard && estateId && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="mt-3"
+            onClick={() => setOnboardingEstate(estates?.find(estate => estate.id === estateId) ?? null)}
+          >
+            <Boxes size={15}/> Add units in bulk
+          </Button>
+        )}
       </Card>
+
+      {!summaryLoading && !summaryError && (
+        <div className="space-y-2">
+          {(estates ?? [])
+            .filter(estate => !summaries?.some(summary => summary.estate_id === estate.id))
+            .filter(estate => !estateId || estate.id === estateId)
+            .map(estate => (
+              <div key={estate.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <span><strong>{estate.name}:</strong> This property has no units yet.</span>
+                {canOnboard && (
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setOnboardingEstate(estate)}>
+                    <Boxes size={14}/> Add units in bulk
+                  </Button>
+                )}
+              </div>
+            ))}
+        </div>
+      )}
 
       <Card>
         {isLoading ? <ListLoading/> : !data?.rows.length ? (
@@ -122,11 +160,11 @@ export function VacantUnitsTab() {
                               <X size={14}/>
                             </Button>
                           </div>
-                        ) : (
+                        ) : canManageOccupancy ? (
                           <Button type="button" size="sm" variant="secondary" onClick={() => startEditing(unit)}>
                             <Pencil size={14}/> Edit
                           </Button>
-                        )}
+                        ) : null}
                       </td>
                     </tr>
                   ))}
@@ -137,6 +175,9 @@ export function VacantUnitsTab() {
           </>
         )}
       </Card>
+      {onboardingEstate && (
+        <OnboardUnitsModal estate={onboardingEstate} onClose={() => setOnboardingEstate(null)}/>
+      )}
     </div>
   )
 }

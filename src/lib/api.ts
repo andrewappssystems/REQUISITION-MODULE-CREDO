@@ -17,6 +17,7 @@ import type {
   OccupancyOnboardingRecord, OccupancyPage, OccupancyTenancyHistoryRecord,
   OccupancyTenantEditInput,
   OccupancyUnit, OccupancyUnitFilters, OccupancyUnitInput,
+  OnboardUnitInput, OnboardUnitsResult,
   OccupancyMoveInInput, SecurityDeposit, SecurityDepositInput,
   UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
@@ -539,6 +540,42 @@ export async function getVacantOccupancyUnitsPage(
 export async function createOccupancyUnit(input: OccupancyUnitInput): Promise<void> {
   const { error } = await supabase.from('units').insert(input)
   if (error) throw occupancyUnitWriteError(error)
+}
+
+export async function getEstateUnitKeys(estateId: string): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('units')
+    .select('unit_key')
+    .eq('estate_id', estateId)
+  if (error) throw error
+  return (data ?? []).map(row => row.unit_key)
+}
+
+export async function onboardUnits(
+  estateId: string,
+  rows: OnboardUnitInput[]
+): Promise<OnboardUnitsResult> {
+  const { data, error } = await supabase.rpc('onboard_units', {
+    p_estate_id: estateId,
+    p_rows: rows,
+  })
+  if (error) throw error
+  if (typeof data !== 'object' || data === null || !('ok' in data)) {
+    throw new Error('The unit onboarding response was invalid.')
+  }
+  if (data.ok === true && 'rows_created' in data) {
+    return { ok: true, rows_created: Number(data.rows_created) }
+  }
+  if (data.ok === false && 'errors' in data && Array.isArray(data.errors)) {
+    return {
+      ok: false,
+      errors: data.errors.map((row: { row: number; messages: string[] }) => ({
+        row: Number(row.row),
+        messages: row.messages.map(String),
+      })),
+    }
+  }
+  throw new Error('The unit onboarding response was invalid.')
 }
 
 export async function updateOccupancyUnit(

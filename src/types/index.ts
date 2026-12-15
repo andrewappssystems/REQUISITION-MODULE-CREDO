@@ -348,6 +348,25 @@ export interface OccupancyUnitInput {
   listed_rent: number | null
 }
 
+export interface OnboardUnitInput {
+  unit_label: string
+  monthly_rent: number
+  tenant_name: string | null
+  phone: string | null
+  move_in_date: string | null
+  amount_owed: number | null
+  paid_till_month: string | null
+}
+
+export interface OnboardUnitsRowError {
+  row: number
+  messages: string[]
+}
+
+export type OnboardUnitsResult =
+  | { ok: true; rows_created: number }
+  | { ok: false; errors: OnboardUnitsRowError[] }
+
 export interface OccupancyMoveInInput {
   unit_id: string
   full_name: string

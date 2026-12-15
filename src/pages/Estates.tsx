@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Archive, Check, Pencil, Plus, X } from 'lucide-react'
+import { Archive, Boxes, Check, Pencil, Plus, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createEstate, deactivateEstate, getEstateDeactivationPreview, getEstates,
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea, Label, FormField } from '@/components/ui/Input'
 import { PageLoader } from '@/components/ui/Spinner'
 import { fmtCurrency } from '@/lib/utils'
+import { OnboardUnitsModal } from '@/pages/occupancy/OnboardUnitsModal'
 import type { Estate, PropertyType } from '@/types'
 
 const TYPES: PropertyType[] = ['Residential', 'Commercial', 'Industrial', 'Mixed Use']
@@ -20,6 +21,7 @@ export function Estates() {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
+  const [onboardingEstate, setOnboardingEstate] = useState<Estate | null>(null)
   const [deactivatingEstateId, setDeactivatingEstateId] = useState<string | null>(null)
   const [confirmName, setConfirmName] = useState('')
   const [reason, setReason] = useState('')
@@ -49,10 +51,11 @@ export function Estates() {
 
   const createMut = useMutation({
     mutationFn: (payload: Partial<Estate>) => createEstate(payload),
-    onSuccess: async () => {
+    onSuccess: async estate => {
       await queryClient.invalidateQueries({ queryKey: ['estates'] })
       setShowForm(false)
       resetForm()
+      setOnboardingEstate(estate)
     },
   })
   const updateMut = useMutation({
@@ -242,6 +245,15 @@ export function Estates() {
                             <Button type="button" size="sm" variant="ghost" onClick={() => startEdit(estate)} aria-label={`Edit ${estate.name}`}>
                               <Pencil size={14}/>
                             </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={!estate.active}
+                              onClick={() => setOnboardingEstate(estate)}
+                            >
+                              <Boxes size={14}/> Add units in bulk
+                            </Button>
                             {estate.active ? (
                               <Button
                                 type="button"
@@ -341,6 +353,9 @@ export function Estates() {
             </div>
           </section>
         </div>
+      )}
+      {onboardingEstate && (
+        <OnboardUnitsModal estate={onboardingEstate} onClose={() => setOnboardingEstate(null)}/>
       )}
     </div>
   )

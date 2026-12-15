@@ -70,7 +70,9 @@ function ProtectedRoute({
       state={{ message: 'Please set your own password to continue' }}
     />
   }
-  if (requireOccupancyAccess && !canViewOccupancy) return <Navigate to={roleHome(profile?.role)} replace/>
+  if (requireOccupancyAccess && !canViewOccupancy && !canViewArrears) {
+    return <Navigate to={roleHome(profile?.role)} replace/>
+  }
   if (requireArrearsAccess && !canViewArrears) return <Navigate to={roleHome(profile?.role)} replace/>
   if (requireNonOccupancy && isOccupancyManager) return <Navigate to="/occupancy" replace/>
   if (requireRevenueAccess && !(isStaff || isFinance)) return <Navigate to={roleHome(profile?.role)} replace/>

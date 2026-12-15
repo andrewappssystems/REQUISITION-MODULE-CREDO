@@ -45,6 +45,8 @@ React + Supabase web application replacing the Google Sheets system.
    Run migrations `013`, `014`, and `015` in order after `012`; `015` provides
    the security-invoker unit roll and tenant edit/move-in functions used by the
    Occupancy page.
+   Apply `supabase/migrations/029_bulk_unit_onboarding.sql` after migrations
+   through `028` to enable atomic bulk unit onboarding.
 3. Then run the seed file:
    - `supabase/seed/001_seed.sql`
 
@@ -259,11 +261,12 @@ Log; changes are captured in the Activity Log when migration 007 is installed.
 
 Choose the **Finance** role for a user who needs to log and review rent revenue.
 Finance users can add, edit, and delete any rent entry in the dashboard's rent
-module; they cannot access
-requisitions, reports, user management, or system settings.
+module. They can also view the tenant roll and vacant units and onboard units,
+but cannot edit existing occupancy records or access requisitions, reports,
+user management, or system settings.
 
 Choose the **Occupancy Manager** role for a user who needs access to the
-occupancy module.
+occupancy module, including bulk unit onboarding.
 
 1. Set up the Supabase CLI and link the project:
    ```bash
@@ -299,7 +302,7 @@ occupancy module.
 | `field_officer` | Submit requisitions, view their own requests and dashboard |
 | `office_staff` | Field officer access plus the Master Log, reports and revenue |
 | `manager` | Full application access, including user and settings management |
-| `finance` | Revenue, rent history and arrears; no requisitions or user management |
+| `finance` | Revenue and arrears, read-only tenant roll/vacant units, and unit onboarding; no requisitions or user management |
 | `occupancy_manager` | Occupancy module only |
 
 Only active managers can add, edit, reset passwords for, or delete user accounts.
