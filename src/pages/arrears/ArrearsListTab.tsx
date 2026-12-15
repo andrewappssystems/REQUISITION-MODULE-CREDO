@@ -9,6 +9,7 @@ import { useEstates } from '@/hooks/useEstates'
 import {
   getArrearsAgentNames, getArrearsEstateSubtotals, getArrearsPage, getArrearsPdfData,
 } from '@/lib/api'
+import { arrearsStatusText } from '@/lib/arrearsMath'
 import { fmtCurrency } from '@/lib/utils'
 import type { ArrearsColour, ArrearsTenant } from '@/types'
 import {
@@ -28,6 +29,8 @@ export function ArrearsListTab({
   const [estateId, setEstateId] = useState('')
   const [colour, setColour] = useState<ArrearsColour | ''>('')
   const [showVacated, setShowVacated] = useState(false)
+  const [includePaidAhead, setIncludePaidAhead] = useState(false)
+  const [includeNotSet, setIncludeNotSet] = useState(false)
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
@@ -54,13 +57,15 @@ export function ArrearsListTab({
     estateId: estateId || undefined,
     colour,
     showVacated,
-  }), [page, debouncedSearch, estateId, colour, showVacated])
+    includePaidAhead,
+    includeNotSet,
+  }), [page, debouncedSearch, estateId, colour, showVacated, includePaidAhead, includeNotSet])
   const { data, isLoading, error } = useQuery({
     queryKey: ['arrears', 'tenancies', filters],
     queryFn: () => getArrearsPage(filters),
   })
   const subtotals = useQuery({
-    queryKey: ['arrears', 'estate-subtotals', debouncedSearch, estateId, colour, showVacated],
+    queryKey: ['arrears', 'estate-subtotals', debouncedSearch, estateId, colour, showVacated, includePaidAhead, includeNotSet],
     queryFn: () => getArrearsEstateSubtotals(filters),
   })
 
@@ -195,7 +200,7 @@ export function ArrearsListTab({
       )}
       <ArrearsError error={pdfError}/>
       <Card>
-        <CardBody className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_220px_190px_auto] lg:items-end">
+        <CardBody className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_220px_190px_auto_auto_auto] lg:items-end">
           <div>
             <label htmlFor="arrears-search" className="mb-1 block text-sm font-medium text-gray-700">Search tenants and units</label>
             <div className="relative">
@@ -235,6 +240,24 @@ export function ArrearsListTab({
             />
             Show vacated tenants who owe
           </label>
+          <label className="flex items-center gap-2 pb-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              checked={includePaidAhead}
+              onChange={event => { setIncludePaidAhead(event.target.checked); resetPage() }}
+              className="h-4 w-4 rounded border-gray-300 text-navy-600"
+            />
+            Include paid ahead
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              checked={includeNotSet}
+              onChange={event => { setIncludeNotSet(event.target.checked); resetPage() }}
+              className="h-4 w-4 rounded border-gray-300 text-navy-600"
+            />
+            Include not set
+          </label>
         </CardBody>
       </Card>
 
@@ -270,7 +293,7 @@ export function ArrearsListTab({
                       <table className="w-full min-w-[1150px] text-sm">
                         <thead>
                           <tr className="bg-navy-600 text-white">
-                            {['Unit', 'Tenant', 'Phone', 'Monthly rent', 'Rent due day', 'Balance', 'Months behind', 'Paid till', 'Status', ''].map(title => (
+                            {['Unit', 'Tenant', 'Phone', 'Monthly rent', 'Balance', 'Months behind', 'Paid till', 'Status', ''].map(title => (
                               <th key={title} className="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide">{title}</th>
                             ))}
                           </tr>
@@ -279,7 +302,7 @@ export function ArrearsListTab({
                           {group.rows.map((tenant, index) => (
                             <tr
                               key={tenant.tenancy_id}
-                              className={`${tenant.status_colour === 'red' ? 'bg-red-50' : index % 2 ? 'bg-gray-50' : 'bg-white'} border-t border-gray-100`}
+                              className={`${tenant.status === 'red' ? 'bg-red-50' : index % 2 ? 'bg-gray-50' : 'bg-white'} border-t border-gray-100`}
                             >
                               <td className="whitespace-nowrap px-3 py-3 font-medium text-gray-900">{tenant.unit_label}</td>
                               <td className="px-3 py-3">
@@ -290,11 +313,12 @@ export function ArrearsListTab({
                               </td>
                               <td className="whitespace-nowrap px-3 py-3 text-gray-600">{tenant.phone ?? '—'}</td>
                               <td className="whitespace-nowrap px-3 py-3">{fmtCurrency(Number(tenant.monthly_rent))}</td>
-                              <td className="whitespace-nowrap px-3 py-3">{tenant.rent_due_day}</td>
                               <td className="whitespace-nowrap px-3 py-3 font-semibold">{fmtCurrency(Number(tenant.balance))}</td>
                               <td className="px-3 py-3">{Number(tenant.months_behind)}</td>
-                              <td className="px-3 py-3"><PaidTill date={tenant.paid_till} dueDay={tenant.rent_due_day}/></td>
-                              <td className="px-3 py-3"><StatusColour colour={tenant.status_colour}/></td>
+                              <td className="px-3 py-3"><PaidTill date={tenant.paid_till_month}/></td>
+                              <td className="px-3 py-3">
+                                <StatusColour colour={tenant.status} label={arrearsStatusText(tenant)}/>
+                              </td>
                               <td className="px-3 py-3">
                                 <Button size="sm" onClick={() => onRecordPayment(tenant)}>Record payment</Button>
                               </td>
@@ -318,6 +342,7 @@ export function ArrearsListTab({
         <span><StatusColour colour="amber"/> Amber = 1 to 2 months behind</span>
         <span><StatusColour colour="green"/> Green = up to date</span>
         <span><StatusColour colour="blue"/> Blue = paid ahead</span>
+        <span><StatusColour colour="not_set"/> Grey = not set</span>
       </div>
     </div>
   )

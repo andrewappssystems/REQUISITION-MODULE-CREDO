@@ -5,15 +5,14 @@ import { Button } from '@/components/ui/Button'
 import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input, Label, Textarea, FormField } from '@/components/ui/Input'
 import { TenantPicker } from '@/components/arrears/TenantPicker'
+import { monthDifference, monthLabel } from '@/lib/arrearsMath'
 import {
   getArrearsTenantDetail, createArrearsFollowup, createArrearsAdjustment,
-  deleteArrearsAdjustment, updateArrearsOpeningPosition,
+  deleteArrearsAdjustment, setOpeningPaidTill as saveOpeningPaidTill,
 } from '@/lib/api'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
 import type { ArrearsTenant, Profile } from '@/types'
-import { ArrearsError, todayString } from './shared'
-
-const OPENING_AS_OF = '2026-12-31'
+import { ArrearsError, StatusColour, todayString } from './shared'
 
 export function TenantDetailDrawer({
   tenant, profile, onClose,
@@ -23,28 +22,22 @@ export function TenantDetailDrawer({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const originalOpeningPaidTill = tenant.opening_paid_till_date ?? ''
   const [followupDate, setFollowupDate] = useState(todayString())
   const [followupTenancyId, setFollowupTenancyId] = useState(tenant.tenancy_id)
   const [byName, setByName] = useState(profile?.full_name ?? '')
   const [followupNote, setFollowupNote] = useState('')
   const [promiseDate, setPromiseDate] = useState('')
   const [promiseAmount, setPromiseAmount] = useState('')
-  const [openingAmount, setOpeningAmount] = useState(String(tenant.opening_amount ?? 0))
-  const [openingPaidTill, setOpeningPaidTill] = useState(tenant.opening_paid_till_date ?? '')
+  const [openingPaidTill, setOpeningPaidTill] = useState(
+    tenant.opening_paid_till_date?.slice(0, 7) ?? ''
+  )
   const [adjustmentDate, setAdjustmentDate] = useState(todayString())
   const [adjustmentAmount, setAdjustmentAmount] = useState('')
   const [adjustmentNote, setAdjustmentNote] = useState('')
   const [formError, setFormError] = useState<unknown>(null)
 
   const openingMutation = useMutation({
-    mutationFn: () => updateArrearsOpeningPosition({
-      tenancy_id: tenant.tenancy_id,
-      as_of: OPENING_AS_OF,
-      amount: Number(openingAmount),
-      paid_till_date: openingPaidTill || null,
-      paid_till_text: openingPaidTill === originalOpeningPaidTill ? undefined : openingPaidTill || null,
-    }),
+    mutationFn: () => saveOpeningPaidTill(tenant.tenancy_id, `${openingPaidTill}-01`),
     onSuccess: async () => {
       setFormError(null)
       await Promise.all([
@@ -136,8 +129,8 @@ export function TenantDetailDrawer({
   async function submitOpeningPosition(event: FormEvent) {
     event.preventDefault()
     setFormError(null)
-    if (!Number.isFinite(Number(openingAmount)) || Number(openingAmount) < 0) {
-      setFormError(new Error('Enter a valid opening balance.'))
+    if (!openingPaidTill) {
+      setFormError(new Error("Select the tenant's paid-till month."))
       return
     }
     try {
@@ -188,49 +181,37 @@ export function TenantDetailDrawer({
           <div className="grid gap-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-3">
             <Info title="Monthly rent" value={fmtCurrency(Number(tenant.monthly_rent))}/>
             <Info title="Rent due day" value={`Day ${tenant.rent_due_day}`}/>
-            <Info
-              title="Opening balance"
-              value={`${fmtCurrency(Number(tenant.opening_amount))}${tenant.opening_as_of ? ` as of ${fmtDate(tenant.opening_as_of)}` : ''}`}
-            />
+            <Info title="Opening position" value={openingPositionText(tenant)}/>
           </div>
 
           {(profile?.role === 'finance' || profile?.role === 'manager') && (
             <details className="rounded-lg border border-gray-200">
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-800">
-                Edit opening balance and paid-till date
+                Set opening paid-till month
               </summary>
               <form onSubmit={submitOpeningPosition} className="grid gap-3 border-t border-gray-100 p-4 sm:grid-cols-2">
                 <p className="text-sm text-gray-600 sm:col-span-2">
-                  Enter the starting position as of 31 December 2026. This is a baseline, not a recorded payment;
-                  payments and charges from 1 January 2027 onward are recorded separately.
+                  This sets the opening balance as of 31 December 2026 using the tenant&apos;s current monthly rent.
+                  Rent charges start on 1 January 2027.
                 </p>
                 <p className="self-center text-sm text-gray-700">
                   Opening date: <strong>31 Dec 2026</strong>
                 </p>
                 <FormField>
-                  <Label required htmlFor="opening-amount">Opening balance (UGX)</Label>
+                  <Label required htmlFor="opening-paid-till">Paid till month</Label>
                   <Input
-                    id="opening-amount"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={openingAmount}
-                    onChange={event => setOpeningAmount(event.target.value)}
+                    id="opening-paid-till"
+                    type="month"
+                    min="2024-01"
+                    max="2028-12"
+                    value={openingPaidTill}
+                    onChange={event => setOpeningPaidTill(event.target.value)}
                     required
                   />
                 </FormField>
-                <FormField>
-                  <Label htmlFor="opening-paid-till">Paid till (optional)</Label>
-                  <Input
-                    id="opening-paid-till"
-                    type="date"
-                    value={openingPaidTill}
-                    onChange={event => setOpeningPaidTill(event.target.value)}
-                  />
-                </FormField>
                 <div className="flex items-end justify-end">
-                  <Button type="submit" disabled={openingMutation.isPending || openingAmount === ''}>
-                    {openingMutation.isPending ? 'Saving…' : 'Save opening position'}
+                  <Button type="submit" disabled={openingMutation.isPending || !openingPaidTill}>
+                    {openingMutation.isPending ? 'Saving…' : 'Set paid-till month'}
                   </Button>
                 </div>
                 <div className="sm:col-span-2">
@@ -249,7 +230,7 @@ export function TenantDetailDrawer({
               <ScrollTable className="rounded-lg border border-gray-200">
                 <table className="w-full min-w-[560px] text-sm">
                   <thead><tr className="bg-gray-50">
-                    {['Date', 'Entry', 'Charge / payment', 'Running balance', ''].map(label => (
+                    {['Date', 'Entry', 'Charge / payment', 'Running balance', 'Status', ''].map(label => (
                       <th key={label} className="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500">{label}</th>
                     ))}
                   </tr></thead>
@@ -265,6 +246,9 @@ export function TenantDetailDrawer({
                           {entry.amount < 0 ? '−' : ''}{fmtCurrency(Math.abs(entry.amount))}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 font-medium">{fmtCurrency(entry.balance)}</td>
+                        <td className="px-3 py-2">
+                          <StatusColour colour={entry.status} label={entry.status_text}/>
+                        </td>
                         <td className="px-3 py-2">
                           {profile?.role === 'manager' && entry.deletable && (
                             <Button
@@ -374,4 +358,13 @@ export function TenantDetailDrawer({
 
 function Info({ title, value }: { title: string; value: string }) {
   return <div><p className="text-xs text-gray-500">{title}</p><p className="mt-1 text-sm font-semibold text-gray-900">{value}</p></div>
+}
+
+function openingPositionText(tenant: ArrearsTenant) {
+  if (!tenant.opening_paid_till_date) return 'Not set'
+  const months = monthDifference(tenant.opening_paid_till_date, '2026-12-01')
+  const position = months < 0
+    ? `paid ahead ${-months} months`
+    : `${months} months owed`
+  return `Paid till ${monthLabel(tenant.opening_paid_till_date)} at the start: ${position}, ${fmtCurrency(Number(tenant.opening_amount))}`
 }
