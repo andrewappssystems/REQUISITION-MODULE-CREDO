@@ -53,6 +53,7 @@ type PdfMode = 'full' | 'agent' | 'all-agents'
 
 export type ArrearsPdfOptions = {
   mode: PdfMode
+  agentId?: string
   agentName?: string
   onlyMonthsBehind: boolean
   reportDate: string
@@ -439,31 +440,35 @@ class ArrearsPdf {
       return
     }
 
-    const agentNames = [...new Map(filteredEstates
-      .map(estate => estate.agent_name?.trim())
-      .filter((name): name is string => !!name)
-      .map(name => [name.toLocaleLowerCase(), name])).values()]
-      .sort((a, b) => a.localeCompare(b))
-    const unassignedEstates = filteredEstates.filter(estate => !estate.agent_name?.trim())
+    const assignedAgentNames = new Map<string, string>()
+    for (const estate of filteredEstates) {
+      if (estate.agent_id && estate.agent_name?.trim()) {
+        assignedAgentNames.set(estate.agent_id, estate.agent_name.trim())
+      }
+    }
+    const assignedAgents = [...assignedAgentNames.entries()]
+      .sort(([, a], [, b]) => a.localeCompare(b))
+    const unassignedEstates = filteredEstates.filter(estate => !estate.agent_id)
     if (this.options.mode === 'agent') {
-      const selectedAgent = this.options.agentName?.trim()
-      if (!selectedAgent || !agentNames.some(name => name.toLocaleLowerCase() === selectedAgent.toLocaleLowerCase())) {
+      const selectedAgentId = this.options.agentId
+      const selectedAgentName = this.options.agentName?.trim()
+      if (!selectedAgentId || !selectedAgentName) {
         throw new Error('Choose a collection agent before downloading this report.')
       }
       const estates = filteredEstates.filter(estate =>
-        estate.agent_name?.trim().toLocaleLowerCase() === selectedAgent.toLocaleLowerCase())
-      this.drawSectionHeading(`Agent: ${selectedAgent}`)
-      grandTotal = this.drawAgentSection(selectedAgent, estates, this.options.onlyMonthsBehind)
+        estate.agent_id === selectedAgentId)
+      this.drawSectionHeading(`Agent: ${selectedAgentName}`)
+      grandTotal = this.drawAgentSection(selectedAgentName, estates, this.options.onlyMonthsBehind)
       this.drawTotal('GRAND TOTAL', grandTotal)
       return
     }
 
-    if (!agentNames.length && !unassignedEstates.length) {
+    if (!assignedAgents.length && !unassignedEstates.length) {
       this.drawSectionHeading('No estates are available for this report.')
     }
-    for (const name of agentNames) {
+    for (const [agentId, name] of assignedAgents) {
       const estates = filteredEstates.filter(estate =>
-        estate.agent_name?.trim().toLocaleLowerCase() === name.toLocaleLowerCase())
+        estate.agent_id === agentId)
       this.drawSectionHeading(`Agent: ${name}`)
       grandTotal += this.drawAgentSection(name, estates, this.options.onlyMonthsBehind)
     }

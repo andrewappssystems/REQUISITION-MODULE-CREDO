@@ -6,6 +6,8 @@ import {
   useIsOccupancyManager, useIsStaffOrAbove, useIsManager,
 } from '@/context/AuthContext'
 import { PageLoader }  from '@/components/ui/Spinner'
+import { useLumpSumEndDate } from '@/hooks/useSettings'
+import { isLumpSumRetired } from '@/lib/lumpSumRetirement'
 
 const Login = lazy(() => import('@/pages/Login').then(module => ({ default: module.Login })))
 const ChangePassword = lazy(() => import('@/pages/ChangePassword').then(module => ({ default: module.ChangePassword })))
@@ -16,6 +18,7 @@ const MasterLog = lazy(() => import('@/pages/MasterLog').then(module => ({ defau
 const ReportView = lazy(() => import('@/pages/ReportView').then(module => ({ default: module.ReportView })))
 const Revenue = lazy(() => import('@/pages/Revenue').then(module => ({ default: module.Revenue })))
 const Estates = lazy(() => import('@/pages/Estates').then(module => ({ default: module.Estates })))
+const InactiveProperties = lazy(() => import('@/pages/InactiveProperties').then(module => ({ default: module.InactiveProperties })))
 const Settings = lazy(() => import('@/pages/Settings').then(module => ({ default: module.Settings })))
 const Users = lazy(() => import('@/pages/Users').then(module => ({ default: module.Users })))
 const ActivityLog = lazy(() => import('@/pages/ActivityLog').then(module => ({ default: module.ActivityLog })))
@@ -56,6 +59,7 @@ function ProtectedRoute({
   const isOccupancyManager = useIsOccupancyManager()
   const canViewOccupancy = useCanViewOccupancy()
   const canViewArrears = useCanViewArrears()
+  const lumpSumEndDateQuery = useLumpSumEndDate(requireRevenueAccess && (isStaff || isFinance))
 
   if (loading)    return <PageLoader/>
   if (!signedIn)  return <Navigate to="/login" replace/>
@@ -70,6 +74,19 @@ function ProtectedRoute({
   if (requireArrearsAccess && !canViewArrears) return <Navigate to={roleHome(profile?.role)} replace/>
   if (requireNonOccupancy && isOccupancyManager) return <Navigate to="/occupancy" replace/>
   if (requireRevenueAccess && !(isStaff || isFinance)) return <Navigate to={roleHome(profile?.role)} replace/>
+  if (requireRevenueAccess && (isStaff || isFinance)) {
+    if (lumpSumEndDateQuery.isLoading) return <PageLoader/>
+    if (lumpSumEndDateQuery.error) {
+      return (
+        <div role="alert" className="m-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          Could not verify access to Rent Collected: {lumpSumEndDateQuery.error.message}
+        </div>
+      )
+    }
+    if (isLumpSumRetired(lumpSumEndDateQuery.data) && !isManager) {
+      return <Navigate to={isFinance ? '/arrears' : '/dashboard'} replace/>
+    }
+  }
   if (requireNonFinance && isFinance) return <Navigate to="/revenue" replace/>
   if (requireManager && !isManager) return <Navigate to="/dashboard" replace/>
   if (requireStaff   && !isStaff)   return <Navigate to="/dashboard" replace/>
@@ -108,6 +125,7 @@ export default function App() {
 
           {/* Managers only */}
           <Route path="/estates"  element={<ProtectedRoute element={<Estates/>}  requireManager requireNonOccupancy/>}/>
+          <Route path="/inactive-properties" element={<ProtectedRoute element={<InactiveProperties/>} requireManager requireNonOccupancy/>}/>
           <Route path="/settings" element={<ProtectedRoute element={<Settings/>} requireManager requireNonOccupancy/>}/>
           <Route path="/users"    element={<ProtectedRoute element={<Users/>}    requireManager requireNonOccupancy/>}/>
           <Route path="/activity" element={<ProtectedRoute element={<ActivityLog/>} requireManager requireNonOccupancy/>}/>

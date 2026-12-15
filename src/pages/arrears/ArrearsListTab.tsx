@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import { useEstates } from '@/hooks/useEstates'
 import {
-  getArrearsAgentNames, getArrearsEstateSubtotals, getArrearsPage, getArrearsPdfData,
+  getArrearsPdfAgents, getArrearsEstateSubtotals, getArrearsPage, getArrearsPdfData,
 } from '@/lib/api'
 import { arrearsStatusText } from '@/lib/arrearsMath'
 import { fmtCurrency } from '@/lib/utils'
@@ -34,16 +34,17 @@ export function ArrearsListTab({
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
-  const [selectedAgent, setSelectedAgent] = useState('')
+  const [selectedAgentId, setSelectedAgentId] = useState('')
   const [onlyMonthsBehind, setOnlyMonthsBehind] = useState(true)
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState<unknown>(null)
 
   const agentsQuery = useQuery({
-    queryKey: ['arrears', 'pdf-agent-names'],
-    queryFn: getArrearsAgentNames,
+    queryKey: ['arrears', 'pdf-agents'],
+    queryFn: () => getArrearsPdfAgents(),
     enabled: canDownloadPdf && pdfMenuOpen,
   })
+  const selectedAgent = (agentsQuery.data ?? []).find(agent => agent.id === selectedAgentId)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
@@ -104,7 +105,8 @@ export function ArrearsListTab({
       const asOfDate = todayString()
       await generateArrearsPDF(data, {
         mode,
-        agentName: mode === 'agent' ? selectedAgent : undefined,
+        agentId: mode === 'agent' ? selectedAgent?.id : undefined,
+        agentName: mode === 'agent' ? selectedAgent?.name : undefined,
         onlyMonthsBehind,
         reportDate: asOfDate,
         asOfDate,
@@ -160,14 +162,16 @@ export function ArrearsListTab({
                     </label>
                     <Select
                       id="arrears-pdf-agent"
-                      value={selectedAgent}
-                      onChange={event => setSelectedAgent(event.target.value)}
+                      value={selectedAgentId}
+                      onChange={event => setSelectedAgentId(event.target.value)}
                       disabled={agentsQuery.isLoading || !agentsQuery.data?.length}
                     >
                       <option value="">
                         {agentsQuery.isLoading ? 'Loading agents…' : 'Select an agent'}
                       </option>
-                      {(agentsQuery.data ?? []).map(name => <option key={name} value={name}>{name}</option>)}
+                      {(agentsQuery.data ?? []).map(agent => (
+                        <option key={agent.id} value={agent.id}>{agent.name}</option>
+                      ))}
                     </Select>
                     {agentsQuery.error && <ArrearsError error={agentsQuery.error}/>}
                     {!agentsQuery.isLoading && !agentsQuery.error && !agentsQuery.data?.length && (

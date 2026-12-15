@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { CheckCircle, Pencil, Trash2, X } from 'lucide-react'
+import { CheckCircle, Pencil, X } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  getRevenueEntries, createRevenueEntry, updateRevenueEntry, deleteRevenueEntry
+  getRevenueEntries, createRevenueEntry, updateRevenueEntry,
 } from '@/lib/api'
 import { useEstates } from '@/hooks/useEstates'
+import { useLumpSumEndDate } from '@/hooks/useSettings'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardHeader, CardTitle, CardBody } from '@/components/ui/Card'
 import { ScrollTable } from '@/components/ui/ScrollTable'
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea, Label, FormField } from '@/components/ui/Input'
 import { Spinner, PageLoader } from '@/components/ui/Spinner'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
+import { isLumpSumRetired } from '@/lib/lumpSumRetirement'
 import type { RevenueEntry, RevenueInput } from '@/types'
 
 const EMPTY: RevenueInput = {
@@ -22,11 +24,14 @@ export function Revenue() {
   const { profile }       = useAuth()
   const qc                = useQueryClient()
   const { data: estates } = useEstates(true)
+  const { data: lumpSumEndDate } = useLumpSumEndDate()
   const [form, setForm]   = useState<RevenueInput>(EMPTY)
   const [editing, setEditing] = useState<RevenueEntry | null>(null)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const isFinance = profile?.role === 'finance'
+  const retired = isLumpSumRetired(lumpSumEndDate)
+  const isReadOnlyHistory = retired && profile?.role === 'manager'
 
   const { data: entries, isLoading, error: entriesError } = useQuery({
     queryKey: ['revenue'],
@@ -71,21 +76,6 @@ export function Revenue() {
     },
   })
 
-  const deleteMut = useMutation({
-    mutationFn: deleteRevenueEntry,
-    onSuccess: async (_data, deletedId) => {
-      await qc.invalidateQueries({ queryKey: ['revenue'] })
-      if (editing?.id === deletedId) {
-        setEditing(null)
-        setForm(EMPTY)
-      }
-      setError('')
-    },
-    onError: (err: unknown) => {
-      setError(err instanceof Error ? err.message : 'Failed to delete entry')
-    },
-  })
-
   function startEditing(entry: RevenueEntry) {
     setError('')
     setSaved(false)
@@ -104,18 +94,6 @@ export function Revenue() {
     setEditing(null)
     setForm(EMPTY)
     setError('')
-  }
-
-  async function handleDelete(entry: RevenueEntry) {
-    if (!window.confirm(`Delete the rent entry for ${entry.estate_name} (${fmtDate(entry.period_from)} – ${fmtDate(entry.period_to)})? This cannot be undone.`)) {
-      return
-    }
-    setError('')
-    try {
-      await deleteMut.mutateAsync(entry.id)
-    } catch {
-      // The mutation error is shown in the page alert.
-    }
   }
 
   function set<K extends keyof RevenueInput>(k: K, v: RevenueInput[K]) {
@@ -146,13 +124,21 @@ export function Revenue() {
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Rent Collected</h1>
-        <p className="text-gray-500 text-sm mt-1">Log monthly rent collected per estate per period</p>
+        <h1 className="text-2xl font-bold text-gray-900">{isReadOnlyHistory ? 'Rent Collected history' : 'Rent Collected'}</h1>
+        <p className="text-gray-500 text-sm mt-1">
+          {isReadOnlyHistory ? 'Historical lump-sum entries are retained for reference.' : 'Log monthly rent collected per estate per period'}
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {!retired && lumpSumEndDate && (
+        <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          This tab retires on {fmtDate(lumpSumEndDate)}. From then, record rent as tenant payments.
+        </div>
+      )}
+
+      <div className={`grid grid-cols-1 gap-6 ${isReadOnlyHistory ? '' : 'lg:grid-cols-3'}`}>
         {/* Entry form */}
-        <div className="lg:col-span-1">
+        {!isReadOnlyHistory && <div className="lg:col-span-1">
           <Card>
             <CardHeader><CardTitle>{editing ? 'Edit rent collected' : 'Log rent collected'}</CardTitle></CardHeader>
             <CardBody>
@@ -223,10 +209,10 @@ export function Revenue() {
               </form>
             </CardBody>
           </Card>
-        </div>
+        </div>}
 
         {/* Entries list */}
-        <div className="lg:col-span-2">
+        <div className={isReadOnlyHistory ? '' : 'lg:col-span-2'}>
           <Card>
             <CardHeader><CardTitle>Recent entries</CardTitle></CardHeader>
             {entriesError ? (
@@ -238,7 +224,7 @@ export function Revenue() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-navy-600 text-white">
-                      {['Property','Period From','Period To','Rent Collected','Notes','Entered', ...(isFinance ? ['Actions'] : [])].map(h => (
+                      {['Property','Period From','Period To','Rent Collected','Notes','Entered', ...(isFinance && !retired ? ['Actions'] : [])].map(h => (
                         <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide">
                           {h}
                         </th>
@@ -248,7 +234,7 @@ export function Revenue() {
                   <tbody>
                     {(entries ?? []).length === 0 ? (
                       <tr>
-                        <td colSpan={isFinance ? 7 : 6} className="text-center py-10 text-gray-400">
+                        <td colSpan={isFinance && !retired ? 7 : 6} className="text-center py-10 text-gray-400">
                           No entries yet
                         </td>
                       </tr>
@@ -264,27 +250,16 @@ export function Revenue() {
                         <td className="px-4 py-2.5 whitespace-nowrap text-gray-400 text-xs">
                           {fmtDate(r.entered_at)}
                         </td>
-                        {isFinance && (
+                        {isFinance && !retired && (
                           <td className="px-4 py-2.5 whitespace-nowrap">
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => startEditing(r)}
-                                aria-label={`Edit rent entry for ${r.estate_name}`}
-                                className="rounded p-1.5 text-gray-500 hover:bg-navy-50 hover:text-navy-700"
-                              >
-                                <Pencil size={14}/>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleDelete(r)}
-                                disabled={deleteMut.isPending}
-                                aria-label={`Delete rent entry for ${r.estate_name}`}
-                                className="rounded p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
-                              >
-                                <Trash2 size={14}/>
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => startEditing(r)}
+                              aria-label={`Edit rent entry for ${r.estate_name}`}
+                              className="rounded p-1.5 text-gray-500 hover:bg-navy-50 hover:text-navy-700"
+                            >
+                              <Pencil size={14}/>
+                            </button>
                           </td>
                         )}
                       </tr>

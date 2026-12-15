@@ -12,6 +12,7 @@ export const AUDIT_AREAS = [
   { table: 'arrears_opening', label: 'Opening balance', plural: 'opening balances' },
   { table: 'arrears_followups', label: 'Follow-up', plural: 'follow-ups' },
   { table: 'estate_enforcement', label: 'Collection agent', plural: 'collection agent assignments' },
+  { table: 'collection_agents', label: 'Collection agent', plural: 'collection agents' },
   { table: 'requisitions', label: 'Request', plural: 'requests' },
   { table: 'revenue_entries', label: 'Rent collected', plural: 'rent collection entries' },
   { table: 'profiles', label: 'User', plural: 'users' },
@@ -29,6 +30,9 @@ const FIELD_LABELS: Record<string, string> = {
   as_of: 'As of',
   approved_by: 'Approved by',
   approved_at: 'Approved on',
+  agent_id: 'Collection agent',
+  assigned_at: 'Assigned on',
+  assigned_by: 'Assigned by',
   changed_by: 'Changed by',
   by_name: 'Followed up by',
   comment: 'Comment',
@@ -37,6 +41,9 @@ const FIELD_LABELS: Record<string, string> = {
   date_refunded: 'Date refunded',
   deleted: 'Deleted',
   deleted_by: 'Deleted by',
+  deactivated_at: 'Deactivated on',
+  deactivated_by: 'Deactivated by',
+  deactivation_reason: 'Deactivation reason',
   description: 'Description',
   deposit_amount: 'Deposit amount',
   due_date: 'Due date',
@@ -102,7 +109,7 @@ const MONEY_FIELDS = new Set([
 ])
 
 const KEY_FIELDS: Record<string, string[]> = {
-  estates: ['name', 'location', 'property_type'],
+  estates: ['name', 'location', 'property_type', 'active', 'deactivated_at', 'deactivated_by', 'deactivation_reason'],
   units: ['unit_label', 'listed_rent', 'active'],
   tenants: ['full_name', 'phone'],
   tenancies: ['monthly_rent', 'move_in_date', 'rent_due_day'],
@@ -110,6 +117,8 @@ const KEY_FIELDS: Record<string, string[]> = {
   rent_charges: ['amount', 'due_date', 'note'],
   arrears_opening: ['amount', 'pending_months_text', 'paid_till_text'],
   arrears_followups: ['followed_up_on', 'note', 'promise_date', 'promise_amount'],
+  estate_enforcement: ['agent_id', 'assigned_at', 'assigned_by'],
+  collection_agents: ['name', 'phone', 'active'],
   requisitions: ['req_code', 'description', 'subtotal', 'status'],
   revenue_entries: ['amount', 'period_from', 'period_to'],
   profiles: ['full_name', 'role', 'active'],
@@ -130,7 +139,8 @@ const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const LOOKUP_FIELDS = new Set([
   'estate_id', 'unit_id', 'tenant_id', 'tenancy_id', 'category_id',
   'payment_method_id', 'requested_by', 'approved_by', 'entered_by',
-  'created_by', 'deleted_by', 'changed_by',
+  'created_by', 'deleted_by', 'changed_by', 'agent_id', 'assigned_by',
+  'deactivated_by',
 ])
 
 export interface AuditChange {
@@ -303,7 +313,8 @@ function rowTarget(event: AppAuditEvent, row: Record<string, unknown>, lookups: 
   if (label && !isUuid(label)) return label
   const key = event.entity_table === 'tenants' || event.entity_table === 'profiles'
     ? 'full_name'
-    : event.entity_table === 'estates' || event.entity_table === 'categories' || event.entity_table === 'payment_methods'
+    : event.entity_table === 'estates' || event.entity_table === 'categories'
+      || event.entity_table === 'payment_methods' || event.entity_table === 'collection_agents'
       ? 'name'
       : event.entity_table === 'units' || event.entity_table === 'security_deposits' || event.entity_table === 'unit_renovations'
         ? 'unit_label'
