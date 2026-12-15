@@ -293,7 +293,7 @@ export function ArrearsListTab({
                               <td className="whitespace-nowrap px-3 py-3">{tenant.rent_due_day}</td>
                               <td className="whitespace-nowrap px-3 py-3 font-semibold">{fmtCurrency(Number(tenant.balance))}</td>
                               <td className="px-3 py-3">{Number(tenant.months_behind)}</td>
-                              <td className="px-3 py-3"><PaidTill date={tenant.paid_till} dueDay={tenant.rent_due_day}/></td>
+                              <td className="px-3 py-3"><PaidTill date={tenant.paid_till}/></td>
                               <td className="px-3 py-3"><StatusColour colour={tenant.status_colour}/></td>
                               <td className="px-3 py-3">
                                 <Button size="sm" onClick={() => onRecordPayment(tenant)}>Record payment</Button>

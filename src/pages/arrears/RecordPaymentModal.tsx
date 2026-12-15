@@ -11,10 +11,9 @@ import { OccupancyModal } from '../occupancy/shared'
 import { ArrearsError, PaidTill, todayString } from './shared'
 
 export function RecordPaymentModal({
-  tenant, enteredBy, onClose,
+  tenant, onClose,
 }: {
   tenant: ArrearsTenant
-  enteredBy: string
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
@@ -29,7 +28,6 @@ export function RecordPaymentModal({
   const [paymentSaved, setPaymentSaved] = useState(false)
   const [selectedTenancyId, setSelectedTenancyId] = useState(tenant.tenancy_id)
   const [selectedTenant, setSelectedTenant] = useState<TenantPickerOption | null>(tenant)
-  const [refreshWarning, setRefreshWarning] = useState('')
 
   const mutation = useMutation({
     mutationFn: () => createRentPayment({
@@ -39,12 +37,10 @@ export function RecordPaymentModal({
       method: method || null,
       reference: reference.trim() || null,
       notes: notes.trim() || null,
-      entered_by: enteredBy,
-    }, selectedTenancyId === tenant.tenancy_id ? tenant : undefined),
+    }),
     onSuccess: async result => {
       setPaymentSaved(true)
-      setSavedTenant(result.tenant)
-      setRefreshWarning(result.refreshError ?? '')
+      setSavedTenant(result)
       setError(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['arrears', 'tenancies'] }),
@@ -85,14 +81,9 @@ export function RecordPaymentModal({
             Payment saved.
             {savedTenant && (
               <> New balance: <strong>{fmtCurrency(Number(savedTenant.balance))}</strong>.
-                {' '}Paid till: <strong><PaidTill date={savedTenant.paid_till} dueDay={savedTenant.rent_due_day}/></strong>.</>
+                {' '}Paid till: <strong><PaidTill date={savedTenant.paid_till}/></strong>.</>
             )}
           </div>
-          {refreshWarning && (
-            <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-              Payment was recorded, but the latest balance could not be refreshed: {refreshWarning}
-            </div>
-          )}
           <Button type="button" className="w-full" onClick={onClose}>Done</Button>
         </div>
       ) : (

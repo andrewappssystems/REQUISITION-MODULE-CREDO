@@ -3,7 +3,6 @@
 // The rest of the app only imports from here, never supabase directly
 // ============================================================
 import { supabase } from './supabase'
-import { format, subMonths } from 'date-fns'
 import { getWeekLabel, genReqCode } from './utils'
 import type {
   Requisition, RequisitionInput, Estate, Category,
@@ -18,7 +17,7 @@ import type {
   UnitRenovation, UnitRenovationInput, ArrearsColour, ArrearsFilters,
   ArrearsFollowup, ArrearsPage, ArrearsSummary, ArrearsTenant,
   ArrearsTenantDetail, ArrearsEnforcement, ArrearsPdfData, ArrearsPdfTenant,
-  ArrearsPdfFollowup, ArrearsOpeningPositionInput,
+  ArrearsPdfFollowup,
   ArrearsOpeningBalanceInput, ArrearsOpeningBalanceRow, ArrearsOpeningCsvTenancy,
   EstatePaymentTotal, TenantPickerOption, PeriodSummaryRow, PeriodMarkupRequest,
   AppAuditEvent, AppAuditFilters, AppAuditLookups, AppAuditPage,
@@ -723,6 +722,7 @@ export async function getArrearsPage(filters: ArrearsFilters): Promise<ArrearsPa
   let query = supabase
     .from('v_tenancy_arrears')
     .select('*', { count: 'exact' })
+    .neq('status', 'not_set')
 
   if (filters.colour !== 'green' && filters.colour !== 'blue') query = query.gt('balance', 0)
   if (!filters.showVacated || filters.colour === 'green' || filters.colour === 'blue') {
@@ -776,6 +776,7 @@ export async function getArrearsPdfData(): Promise<ArrearsPdfData> {
       .from('v_tenancy_arrears')
       .select('*')
       .gt('balance', 0)
+      .neq('status', 'not_set')
       .order('estate_name')
       .order('unit_label')
       .order('tenancy_id')
@@ -873,6 +874,7 @@ export async function getArrearsSummary(): Promise<ArrearsSummary> {
     .select('balance, months_behind')
     .gt('balance', 0)
     .eq('is_vacated', false)
+    .neq('status', 'not_set')
   if (error) throw error
   const rows = data ?? []
   return {
@@ -896,7 +898,7 @@ export async function getArrearsTenantDetail(tenancyId: string): Promise<Arrears
       .eq('tenancy_id', tenancyId)
       .order('due_date'),
     supabase.from('rent_payments')
-      .select('id, paid_on, amount, method, reference, notes')
+      .select('id, paid_on, entered_at, amount, method, reference, notes')
       .eq('tenancy_id', tenancyId)
       .order('paid_on'),
     supabase.from('arrears_followups')
@@ -907,6 +909,13 @@ export async function getArrearsTenantDetail(tenancyId: string): Promise<Arrears
   if (chargesResult.error) throw chargesResult.error
   if (paymentsResult.error) throw paymentsResult.error
   if (followupsResult.error) throw followupsResult.error
+
+  const { data: opening, error: openingError } = await supabase
+    .from('arrears_opening')
+    .select('set_at')
+    .eq('tenancy_id', tenancyId)
+    .maybeSingle()
+  if (openingError) throw openingError
 
   const openingAmount = Number(tenant.opening_amount ?? 0)
   const openingDate = tenant.opening_as_of as string | null
@@ -944,7 +953,10 @@ export async function getArrearsTenantDetail(tenancyId: string): Promise<Arrears
     })
   }
   for (const payment of paymentsResult.data ?? []) {
-    if (openingDate && payment.paid_on <= openingDate) continue
+    if (
+      opening?.set_at &&
+      Date.parse(payment.entered_at) < Date.parse(opening.set_at)
+    ) continue
     events.push({
       id: payment.id,
       date: payment.paid_on,
@@ -1026,6 +1038,7 @@ export async function getArrearsTenancyOptions(): Promise<ArrearsTenant[]> {
     .select('*')
     .gt('balance', 0)
     .eq('is_vacated', false)
+    .neq('status', 'not_set')
     .order('tenant_name')
     .limit(1000)
   if (error) throw error
@@ -1070,7 +1083,21 @@ export async function getTenantPickerOpenOptions(): Promise<{
     if (!data || data.length < pageSize) break
   }
 
-  const tenants = rows.map(row => {
+  const eligibleTenancyIds = new Set<string>()
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from('v_tenancy_arrears')
+      .select('tenancy_id')
+      .eq('is_vacated', false)
+      .neq('status', 'not_set')
+      .order('tenancy_id')
+      .range(from, from + pageSize - 1)
+    if (error) throw error
+    for (const row of data ?? []) eligibleTenancyIds.add(row.tenancy_id)
+    if (!data || data.length < pageSize) break
+  }
+
+  const tenants = rows.filter(row => eligibleTenancyIds.has(row.id)).map(row => {
     const unit = firstRelation(row.units)
     const estate = unit && firstRelation(unit.estates)
     const tenant = firstRelation(row.tenants)
@@ -1114,6 +1141,7 @@ export async function getTenantPickerVacatedOptions(estateId: string): Promise<T
       .eq('estate_id', estateId)
       .eq('is_vacated', true)
       .gt('balance', 0)
+      .neq('status', 'not_set')
       .order('unit_label')
       .order('tenant_name')
       .order('tenancy_id')
@@ -1162,51 +1190,22 @@ export async function createRentPayment(input: {
   method: string | null
   reference: string | null
   notes: string | null
-  entered_by: string
-}, fallbackTenant?: ArrearsTenant): Promise<{
-  tenant: ArrearsTenant | null
-  refreshed: boolean
-  refreshError?: string
-}> {
+}): Promise<ArrearsTenant> {
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
     throw new Error('Payment amount must be greater than zero.')
   }
-  const { error } = await supabase.from('rent_payments').insert(input)
+  const { data, error } = await supabase.rpc('record_rent_payment', {
+    p_tenancy_id: input.tenancy_id,
+    p_amount: input.amount,
+    p_paid_on: input.paid_on,
+    p_method: input.method,
+    p_reference: input.reference,
+    p_notes: input.notes,
+  })
   if (error) throw error
-  const { data, error: refreshError } = await supabase
-    .from('v_tenancy_arrears')
-    .select('*')
-    .eq('tenancy_id', input.tenancy_id)
-    .maybeSingle()
-  if (data) return { tenant: data as ArrearsTenant, refreshed: true }
-  if (!fallbackTenant) {
-    return {
-      tenant: null,
-      refreshed: false,
-      refreshError: refreshError?.message ?? 'The updated tenant balance was not available.',
-    }
-  }
-  const updatedBalance = Number(fallbackTenant.balance) - input.amount
-  const monthsBehind = fallbackTenant.monthly_rent > 0
-    ? Math.ceil(updatedBalance / fallbackTenant.monthly_rent)
-    : 0
-  const paidTill = format(
-    subMonths(new Date(`${fallbackTenant.latest_due_date}T00:00:00`), monthsBehind),
-    'yyyy-MM-dd'
-  )
-  const updatedTenant = {
-    ...fallbackTenant,
-    balance: updatedBalance,
-    months_behind: monthsBehind,
-    status_colour: monthsBehind >= 3 ? 'red' as const
-      : monthsBehind >= 1 ? 'amber' as const
-        : monthsBehind === 0 ? 'green' as const : 'blue' as const,
-    paid_till: paidTill,
-  }
-  if (refreshError) {
-    return { tenant: updatedTenant, refreshed: false, refreshError: refreshError.message }
-  }
-  return { tenant: updatedTenant, refreshed: true }
+  const tenant = (data as ArrearsTenant[] | null)?.[0]
+  if (!tenant) throw new Error('The updated tenant balance was not returned.')
+  return tenant
 }
 
 export async function createArrearsAdjustment(input: {
@@ -1237,24 +1236,11 @@ export async function deleteArrearsAdjustment(id: string): Promise<void> {
   if (error) throw error
 }
 
-export async function updateArrearsOpeningPosition(
-  input: ArrearsOpeningPositionInput
-): Promise<void> {
-  if (!Number.isFinite(input.amount) || input.amount < 0) {
-    throw new Error('Opening balance must be zero or greater.')
-  }
-  if (input.as_of !== ARREARS_OPENING_AS_OF) {
-    throw new Error('Opening balances must be dated 31 December 2026.')
-  }
-  const { error } = await supabase
-    .from('arrears_opening')
-    .upsert({
-      tenancy_id: input.tenancy_id,
-      as_of: ARREARS_OPENING_AS_OF,
-      amount: input.amount,
-      paid_till_date: input.paid_till_date,
-      ...(input.paid_till_text !== undefined ? { paid_till_text: input.paid_till_text } : {}),
-    }, { onConflict: 'tenancy_id' })
+export async function setOpeningPaidTill(tenancyId: string, paidTill: string): Promise<void> {
+  const { error } = await supabase.rpc('set_opening_paid_till', {
+    p_tenancy_id: tenancyId,
+    p_paid_till: paidTill,
+  })
   if (error) throw error
 }
 
@@ -1295,7 +1281,7 @@ export async function getArrearsOpeningBalancePage(filters: {
   const openingResult = tenancyIds.length
     ? await supabase
       .from('arrears_opening')
-      .select('tenancy_id, pending_months_text, paid_till_text, updated_at')
+      .select('tenancy_id, pending_months_text, paid_till_text, paid_till_month, updated_at')
       .in('tenancy_id', tenancyIds)
     : { data: [], error: null }
   if (openingResult.error) throw openingResult.error
@@ -1315,6 +1301,7 @@ export async function getArrearsOpeningBalancePage(filters: {
       opening_amount: Number(row.opening_amount ?? 0),
       pending_months_text: opening?.pending_months_text ?? null,
       paid_till_text: opening?.paid_till_text ?? null,
+      paid_till_month: opening?.paid_till_month ?? null,
       updated_at: opening?.updated_at ?? null,
     }
   }) satisfies ArrearsOpeningBalanceRow[]
@@ -1333,6 +1320,7 @@ export async function getArrearsOpeningBalanceTotal(filters: {
       .from('v_tenancy_arrears')
       .select('tenancy_id, opening_amount')
       .eq('is_vacated', false)
+      .neq('status', 'not_set')
       .order('tenancy_id')
       .range(from, from + pageSize - 1)
     if (filters.estateId) query = query.eq('estate_id', filters.estateId)
@@ -1404,6 +1392,7 @@ export async function getArrearsOpeningCsvTenancies(): Promise<ArrearsOpeningCsv
         opening_amount: 0,
         pending_months_text: null,
         paid_till_text: null,
+        paid_till_month: null,
         updated_at: null,
       })
     }
@@ -1414,7 +1403,7 @@ export async function getArrearsOpeningCsvTenancies(): Promise<ArrearsOpeningCsv
     const chunk = tenants.slice(from, from + 500)
     const { data, error } = await supabase
       .from('arrears_opening')
-      .select('tenancy_id, amount, pending_months_text, paid_till_text, updated_at')
+      .select('tenancy_id, amount, pending_months_text, paid_till_text, paid_till_month, updated_at')
       .in('tenancy_id', chunk.map(tenant => tenant.tenancy_id))
     if (error) throw error
     const openings = new Map((data ?? []).map(row => [row.tenancy_id, row]))
@@ -1424,6 +1413,7 @@ export async function getArrearsOpeningCsvTenancies(): Promise<ArrearsOpeningCsv
       tenant.opening_amount = Number(opening.amount ?? 0)
       tenant.pending_months_text = opening.pending_months_text
       tenant.paid_till_text = opening.paid_till_text
+      tenant.paid_till_month = opening.paid_till_month
       tenant.updated_at = opening.updated_at
     }
   }
@@ -1472,6 +1462,7 @@ export async function getArrearsEnforcement(): Promise<ArrearsEnforcement[]> {
     supabase.from('v_tenancy_arrears')
       .select('estate_id, months_behind')
       .gt('balance', 0)
+      .neq('status', 'not_set')
       .gte('months_behind', 1),
   ])
   if (estatesResult.error) throw estatesResult.error

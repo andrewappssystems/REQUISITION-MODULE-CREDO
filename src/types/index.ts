@@ -126,6 +126,14 @@ export interface ArrearsTenant {
   paid_till: string
   status_colour: ArrearsColour
   opening_paid_till_date: string | null
+  opening_set: boolean
+  latest_due_month: string
+  paid_till_month: string
+  partial_paid_amount: number
+  partial_advance_amount: number
+  ahead_months: number
+  partial_for_month: string
+  status: ArrearsColour | 'not_set'
 }
 
 export interface ArrearsPdfFollowup {
@@ -166,14 +174,6 @@ export interface TenantPickerOption {
   balance?: number
 }
 
-export interface ArrearsOpeningPositionInput {
-  tenancy_id: string
-  as_of: string
-  amount: number
-  paid_till_date: string | null
-  paid_till_text?: string | null
-}
-
 export interface ArrearsOpeningBalanceRow {
   estate_id: string
   estate_name: string
@@ -186,6 +186,7 @@ export interface ArrearsOpeningBalanceRow {
   opening_amount: number
   pending_months_text: string | null
   paid_till_text: string | null
+  paid_till_month: string | null
   updated_at: string | null
 }
 

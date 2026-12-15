@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { fmtCurrency, fmtDate } from '@/lib/utils'
+import { fmtCurrency } from '@/lib/utils'
 import type { ArrearsColour } from '@/types'
 
 export const ARREARS_PAGE_SIZE = 25
@@ -63,13 +63,11 @@ export function StatusColour({ colour }: { colour: ArrearsColour }) {
   )
 }
 
-export function PaidTill({ date, dueDay }: { date: string; dueDay: number }) {
+export function PaidTill({ date }: { date: string }) {
   const parsed = new Date(`${date}T00:00:00`)
   return (
     <time dateTime={date} className="whitespace-nowrap">
-      {dueDay === 1
-        ? parsed.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
-        : fmtDate(date)}
+      {parsed.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}
     </time>
   )
 }

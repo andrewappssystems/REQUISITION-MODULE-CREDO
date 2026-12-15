@@ -8,7 +8,7 @@ import { FormField, Input, Label, Select } from '@/components/ui/Input'
 import { useEstates } from '@/hooks/useEstates'
 import {
   getArrearsOpeningBalancePage, getArrearsOpeningBalanceTotal,
-  getArrearsOpeningCsvTenancies, upsertArrearsOpeningBalances,
+  getArrearsOpeningCsvTenancies, setOpeningPaidTill, upsertArrearsOpeningBalances,
 } from '@/lib/api'
 import { fmtCurrency } from '@/lib/utils'
 import type {
@@ -49,6 +49,7 @@ type OpeningBalanceDraft = {
   amount: string
   pendingMonthsText: string
   paidTillText: string
+  paidTillMonth: string
 }
 
 function normalizeEstateName(value: string) {
@@ -167,6 +168,7 @@ function openingDraft(row: ArrearsOpeningBalanceRow): OpeningBalanceDraft {
     amount: row.opening_amount ? String(row.opening_amount) : '',
     pendingMonthsText: row.pending_months_text ?? '',
     paidTillText: row.paid_till_text ?? '',
+    paidTillMonth: row.paid_till_month?.slice(0, 7) ?? '',
   }
 }
 
@@ -223,6 +225,13 @@ export function OpeningBalancesTab() {
     mutationFn: (input: ArrearsOpeningBalanceInput) => upsertArrearsOpeningBalances([input]),
     onSuccess: async () => {
       setCsvError(null)
+      await queryClient.invalidateQueries({ queryKey: ['arrears'] })
+    },
+  })
+  const setPaidTill = useMutation({
+    mutationFn: ({ tenancyId, paidTill }: { tenancyId: string; paidTill: string }) =>
+      setOpeningPaidTill(tenancyId, `${paidTill}-01`),
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['arrears'] })
     },
   })
@@ -345,8 +354,9 @@ export function OpeningBalancesTab() {
         <CardBody className="space-y-2">
           <h2 className="text-sm font-semibold text-gray-900">Opening balance rule</h2>
           <p className="text-sm text-gray-600">
-            Opening amount is what the tenant owed on 31 December 2026, including December rent.
-            Payments dated after that date reduce it; rent charges start on 1 January 2027.
+            Rent charges start on 1 January 2027. Setting a paid-till month creates the opening
+            balance from the tenant&apos;s current rent. Payments reduce the balance when entered,
+            regardless of the paid-on date.
           </p>
         </CardBody>
       </Card>
@@ -394,6 +404,7 @@ export function OpeningBalancesTab() {
       <ArrearsError error={balances.error}/>
       <ArrearsError error={total.error}/>
       <ArrearsError error={saveRow.error}/>
+      <ArrearsError error={setPaidTill.error}/>
       {balances.isLoading ? (
         <Card><p className="p-8 text-center text-sm text-gray-500">Loading opening balances…</p></Card>
       ) : balances.isError ? null : !balances.data?.rows.length ? (
@@ -404,7 +415,7 @@ export function OpeningBalancesTab() {
             <table className="w-full min-w-[1250px] text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
-                  {['Estate', 'Unit', 'Tenant', 'Monthly rent', 'Opening amount (UGX)', 'Pending months (text)', 'Paid till (text)', 'Last updated', ''].map(label => (
+                  {['Estate', 'Unit', 'Tenant', 'Monthly rent', 'Opening amount (UGX)', 'Pending months (text)', 'Paid till (text)', 'Set paid till month', 'Last updated', ''].map(label => (
                     <th key={label} className="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide">{label}</th>
                   ))}
                 </tr>
@@ -444,6 +455,28 @@ export function OpeningBalancesTab() {
                           onChange={event => setField(row.tenancy_id, 'paidTillText', event.target.value)}
                           className="min-w-40"
                         />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            aria-label={`Set paid till month for ${row.tenant_name}`}
+                            type="month"
+                            min="2024-01"
+                            max="2028-12"
+                            value={draft.paidTillMonth}
+                            onChange={event => setField(row.tenancy_id, 'paidTillMonth', event.target.value)}
+                          />
+                          <Button
+                            size="sm"
+                            disabled={setPaidTill.isPending || !draft.paidTillMonth}
+                            onClick={() => setPaidTill.mutate({
+                              tenancyId: row.tenancy_id,
+                              paidTill: draft.paidTillMonth,
+                            })}
+                          >
+                            Set
+                          </Button>
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-gray-600">{lastUpdated(row.updated_at)}</td>
                       <td className="px-3 py-2">

@@ -103,7 +103,6 @@ export function Arrears() {
       {paymentTenant && profile && (
         <RecordPaymentModal
           tenant={paymentTenant}
-          enteredBy={profile.id}
           onClose={() => setPaymentTenant(null)}
         />
       )}
