@@ -101,7 +101,7 @@ returns table (
   tenant_id uuid,
   tenant_name text,
   phone text,
-  monthly_rent numeric,
+  monthly_rent numeric(14,2),
   rent_due_day smallint,
   is_vacated boolean,
   opening_amount numeric(14,2),
@@ -283,8 +283,37 @@ grant execute on function public.tenancy_arrears(date) to authenticated;
 create or replace view public.v_tenancy_arrears
 with (security_invoker = true)
 as
-select *
-from public.tenancy_arrears(current_date);
+select
+  arrears.estate_id,
+  arrears.estate_name,
+  arrears.unit_id,
+  arrears.unit_label,
+  arrears.tenancy_id,
+  arrears.tenant_id,
+  arrears.tenant_name,
+  arrears.phone,
+  arrears.monthly_rent::numeric(14,2) as monthly_rent,
+  arrears.rent_due_day,
+  arrears.is_vacated,
+  arrears.opening_amount::numeric(14,2) as opening_amount,
+  arrears.opening_as_of,
+  arrears.charges_total,
+  arrears.payments_total,
+  arrears.balance,
+  arrears.months_behind,
+  arrears.latest_due_date,
+  arrears.paid_till,
+  arrears.status_colour,
+  arrears.opening_paid_till_date,
+  arrears.opening_set,
+  arrears.latest_due_month,
+  arrears.paid_till_month,
+  arrears.partial_paid_amount,
+  arrears.partial_advance_amount,
+  arrears.ahead_months,
+  arrears.partial_for_month,
+  arrears.status
+from public.tenancy_arrears(current_date) arrears;
 
 create or replace view public.v_estate_arrears
 with (security_invoker = true)
@@ -461,7 +490,36 @@ begin
   );
 
   return query
-  select *
+  select
+    arrears.estate_id,
+    arrears.estate_name,
+    arrears.unit_id,
+    arrears.unit_label,
+    arrears.tenancy_id,
+    arrears.tenant_id,
+    arrears.tenant_name,
+    arrears.phone,
+    arrears.monthly_rent::numeric(14,2),
+    arrears.rent_due_day,
+    arrears.is_vacated,
+    arrears.opening_amount::numeric(14,2),
+    arrears.opening_as_of,
+    arrears.charges_total,
+    arrears.payments_total,
+    arrears.balance,
+    arrears.months_behind,
+    arrears.latest_due_date,
+    arrears.paid_till,
+    arrears.status_colour,
+    arrears.opening_paid_till_date,
+    arrears.opening_set,
+    arrears.latest_due_month,
+    arrears.paid_till_month,
+    arrears.partial_paid_amount,
+    arrears.partial_advance_amount,
+    arrears.ahead_months,
+    arrears.partial_for_month,
+    arrears.status
   from public.tenancy_arrears(current_date) arrears
   where arrears.tenancy_id = p_tenancy_id;
 end;
