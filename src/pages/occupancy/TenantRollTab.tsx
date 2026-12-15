@@ -1,22 +1,24 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Pencil, Plus, Search } from 'lucide-react'
+import { Boxes, ChevronDown, ChevronRight, Pencil, Plus, Search } from 'lucide-react'
 import { useEstates } from '@/hooks/useEstates'
 import {
   useOccupancyOverview, useOccupancyUnitsPage,
 } from '@/hooks/useOccupancy'
+import { useAuth } from '@/context/AuthContext'
 import { Card, CardBody } from '@/components/ui/Card'
 import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Button } from '@/components/ui/Button'
 import { StatusBadge } from '@/components/ui/Badge'
 import { Input, Select } from '@/components/ui/Input'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
-import type { OccupancyEstateSummary, OccupancyStatusFilter, OccupancyUnit } from '@/types'
+import type { Estate, OccupancyEstateSummary, OccupancyStatusFilter, OccupancyUnit } from '@/types'
 import {
   EmptyState, ListLoading, OccupancyError, Pagination, ordinalDay,
 } from './shared'
 import {
   EditTenantModal, MoveInModal, MoveOutModal, UnitFormModal,
 } from './TenantActions'
+import { OnboardUnitsModal } from './OnboardUnitsModal'
 
 const COLUMNS = ['Estate', 'Unit', 'Tenant', 'Phone', 'Monthly rent', 'Rent due day', 'Move-in date', 'Status', '']
 
@@ -28,10 +30,11 @@ type ModalState =
   | { kind: 'move-out'; unit: OccupancyUnit }
 
 function UnitTable({
-  rows, onAction,
+  rows, onAction, canManageOccupancy,
 }: {
   rows: OccupancyUnit[]
   onAction: (action: ModalState) => void
+  canManageOccupancy: boolean
 }) {
   return (
     <ScrollTable stickyColumns={2}>
@@ -70,6 +73,7 @@ function UnitTable({
                 <td className="px-3 py-3 whitespace-nowrap">{fmtDate(unit.move_in_date)}</td>
                 <td className="px-3 py-3"><StatusBadge status={occupied ? 'Occupied' : 'Vacant'}/></td>
                 <td className="px-3 py-2">
+                  {canManageOccupancy && (
                   <div className="flex items-center gap-1">
                     <Button
                       type="button"
@@ -110,6 +114,7 @@ function UnitTable({
                       </Button>
                     )}
                   </div>
+                  )}
                 </td>
               </tr>
             )
@@ -121,11 +126,12 @@ function UnitTable({
 }
 
 function UnitPage({
-  filters, onAction, onPageChange,
+  filters, onAction, onPageChange, canManageOccupancy,
 }: {
   filters: { page: number; estateId?: string; unitId?: string; status?: OccupancyStatusFilter; search?: string }
   onAction: (action: ModalState) => void
   onPageChange: (page: number) => void
+  canManageOccupancy: boolean
 }) {
   const { data, isLoading, error } = useOccupancyUnitsPage(filters)
   return (
@@ -135,7 +141,7 @@ function UnitPage({
         <EmptyState>No units match these filters.</EmptyState>
       ) : (
         <>
-          <UnitTable rows={data.rows} onAction={onAction}/>
+          <UnitTable rows={data.rows} onAction={onAction} canManageOccupancy={canManageOccupancy}/>
           <Pagination page={filters.page} count={data.count} onChange={onPageChange}/>
         </>
       )}
@@ -144,7 +150,7 @@ function UnitPage({
 }
 
 function EstateGroup({
-  estate, expanded, page, onToggle, onPageChange, onAction,
+  estate, expanded, page, onToggle, onPageChange, onAction, canManageOccupancy, canOnboard, onBulk,
 }: {
   estate: OccupancyEstateSummary
   expanded: boolean
@@ -152,27 +158,38 @@ function EstateGroup({
   onToggle: () => void
   onPageChange: (page: number) => void
   onAction: (action: ModalState) => void
+  canManageOccupancy: boolean
+  canOnboard: boolean
+  onBulk: () => void
 }) {
   return (
     <Card>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full items-center gap-3 px-4 py-4 text-left hover:bg-gray-50"
-      >
-        {expanded ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}
-        <span className="min-w-0 flex-1 truncate font-semibold text-gray-900">{estate.estate_name}</span>
-        <span className="hidden text-sm text-gray-500 sm:inline">{estate.total_units} units</span>
-        <span className="text-xs text-gray-500">{estate.occupied_units} occupied</span>
-        <span className="text-xs text-gray-500">{estate.vacant_units} vacant</span>
-      </button>
+      <div className="flex flex-wrap items-center gap-2 pr-3">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-3 px-4 py-4 text-left hover:bg-gray-50"
+        >
+          {expanded ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}
+          <span className="min-w-0 flex-1 truncate font-semibold text-gray-900">{estate.estate_name}</span>
+          <span className="hidden text-sm text-gray-500 sm:inline">{estate.total_units} units</span>
+          <span className="text-xs text-gray-500">{estate.occupied_units} occupied</span>
+          <span className="text-xs text-gray-500">{estate.vacant_units} vacant</span>
+        </button>
+        {canOnboard && (
+          <Button type="button" size="sm" variant="secondary" onClick={onBulk}>
+            <Boxes size={14}/> Add units in bulk
+          </Button>
+        )}
+      </div>
       {expanded && (
         <CardBody className="border-t border-gray-100 p-0">
           <UnitPage
             filters={{ estateId: estate.estate_id, page }}
             onAction={onAction}
             onPageChange={onPageChange}
+            canManageOccupancy={canManageOccupancy}
           />
         </CardBody>
       )}
@@ -189,6 +206,9 @@ export function TenantRollTab({
 } = {}) {
   const { data: estates, isLoading: estatesLoading, error: estatesError } = useEstates(true)
   const { data: summaries, isLoading: summaryLoading, error: summaryError } = useOccupancyOverview()
+  const { profile } = useAuth()
+  const canManageOccupancy = profile?.role === 'manager' || profile?.role === 'occupancy_manager'
+  const canOnboard = canManageOccupancy || profile?.role === 'finance'
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [estateId, setEstateId] = useState('')
@@ -198,6 +218,7 @@ export function TenantRollTab({
   const [expandedEstate, setExpandedEstate] = useState<string | null>(null)
   const [groupPages, setGroupPages] = useState<Record<string, number>>({})
   const [modal, setModal] = useState<ModalState | null>(null)
+  const [onboardingEstate, setOnboardingEstate] = useState<Estate | null>(null)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
@@ -213,6 +234,13 @@ export function TenantRollTab({
   const sortedSummaries = [...(summaries ?? [])].sort((a, b) =>
     a.estate_name.localeCompare(b.estate_name)
   )
+  const summarizedEstateIds = new Set((summaries ?? []).map(estate => estate.estate_id))
+  const emptyUnitEstates = (estates ?? []).filter(estate => !summarizedEstateIds.has(estate.id))
+
+  function openBulkOnboarding(estateId: string) {
+    const estate = estates?.find(item => item.id === estateId)
+    if (estate) setOnboardingEstate(estate)
+  }
 
   function clearFilters() {
     setSearch('')
@@ -293,12 +321,36 @@ export function TenantRollTab({
             <Button type="button" variant="secondary" onClick={clearFilters}>
               Clear filters
             </Button>
-            <Button type="button" onClick={() => setModal({ kind: 'add-unit' })}>
-              <Plus size={16}/> Add unit
-            </Button>
+            {canManageOccupancy && (
+              <Button type="button" onClick={() => setModal({ kind: 'add-unit' })}>
+                <Plus size={16}/> Add unit
+              </Button>
+            )}
+            {canOnboard && estateId && (
+              <Button type="button" variant="secondary" onClick={() => openBulkOnboarding(estateId)}>
+                <Boxes size={16}/> Add units in bulk
+              </Button>
+            )}
           </div>
         </CardBody>
       </Card>
+
+      {!summaryLoading && !summaryError && emptyUnitEstates.length > 0 && (
+        <div className="space-y-2" aria-label="Properties without units">
+          {emptyUnitEstates
+            .filter(estate => !estateId || estate.id === estateId)
+            .map(estate => (
+              <div key={estate.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <span><strong>{estate.name}:</strong> This property has no units yet.</span>
+                {canOnboard && (
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setOnboardingEstate(estate)}>
+                    <Boxes size={14}/> Add units in bulk
+                  </Button>
+                )}
+              </div>
+            ))}
+        </div>
+      )}
 
       {flatMode ? (
         <Card>
@@ -312,6 +364,7 @@ export function TenantRollTab({
             }}
             onAction={setModal}
             onPageChange={setPage}
+            canManageOccupancy={canManageOccupancy}
           />
         </Card>
       ) : estatesLoading || summaryLoading ? <ListLoading/> : sortedSummaries.length === 0 ? (
@@ -324,6 +377,9 @@ export function TenantRollTab({
               estate={estate}
               expanded={expandedEstate === estate.estate_id}
               page={groupPages[estate.estate_id] ?? 1}
+              canManageOccupancy={canManageOccupancy}
+              canOnboard={canOnboard}
+              onBulk={() => openBulkOnboarding(estate.estate_id)}
               onToggle={() => setExpandedEstate(current =>
                 current === estate.estate_id ? null : estate.estate_id
               )}
@@ -337,7 +393,7 @@ export function TenantRollTab({
         </div>
       )}
 
-      {modal?.kind === 'add-unit' && (
+      {canManageOccupancy && modal?.kind === 'add-unit' && (
         <UnitFormModal estates={estates ?? []} onClose={() => setModal(null)}/>
       )}
       {modal?.kind === 'edit-unit' && (
@@ -351,6 +407,9 @@ export function TenantRollTab({
       )}
       {modal?.kind === 'move-out' && (
         <MoveOutModal unit={modal.unit} onClose={() => setModal(null)}/>
+      )}
+      {onboardingEstate && (
+        <OnboardUnitsModal estate={onboardingEstate} onClose={() => setOnboardingEstate(null)}/>
       )}
     </div>
   )

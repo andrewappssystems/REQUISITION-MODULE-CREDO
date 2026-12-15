@@ -4,14 +4,14 @@ import {
   getOccupancyMovement, getOccupancyMovementEvents, getOccupancyMovementMonths,
   getOccupancyOverview, getOccupiedUnitsAtDate, getOccupancyOnboardingPage,
   getOccupancyTenancyHistoryPage, getOccupancyUnitsPage,
-  getSecurityDepositStatuses, getSecurityDepositsPage,
+  getEstateUnitKeys, getSecurityDepositStatuses, getSecurityDepositsPage,
   getUnitRenovationsPage, getVacantOccupancyUnitsPage,
-  moveInOccupancyTenant, recordOccupancyMoveOut, updateOccupancyMoveOutDate,
+  moveInOccupancyTenant, onboardUnits, recordOccupancyMoveOut, updateOccupancyMoveOutDate,
   updateOccupancyOnboarding,
   updateOccupancyTenant, updateOccupancyUnit, updateSecurityDeposit,
   updateUnitRenovation,
 } from '@/lib/api'
-import type { OccupancyUnitFilters } from '@/types'
+import type { OccupancyUnitFilters, OnboardUnitInput } from '@/types'
 
 const PAGE_SIZE = 25
 const OCCUPANCY_QUERY_KEY = ['occupancy'] as const
@@ -21,6 +21,15 @@ export function useOccupancyOverview() {
     queryKey: [...OCCUPANCY_QUERY_KEY, 'overview'],
     queryFn: getOccupancyOverview,
     staleTime: 30_000,
+  })
+}
+
+export function useEstateUnitKeys(estateId: string) {
+  return useQuery({
+    queryKey: [...OCCUPANCY_QUERY_KEY, 'unit-keys', estateId],
+    queryFn: () => getEstateUnitKeys(estateId),
+    enabled: !!estateId,
+    staleTime: 15_000,
   })
 }
 
@@ -138,6 +147,22 @@ export function useUpdateOccupancyUnit() {
 
 export function useMoveInOccupancyTenant() {
   return useOccupancyMutation(moveInOccupancyTenant)
+}
+
+export function useOnboardUnits() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { estateId: string; rows: OnboardUnitInput[] }) =>
+      onboardUnits(input.estateId, input.rows),
+    onSuccess: async result => {
+      if (!result.ok) return
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: OCCUPANCY_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ['estates'] }),
+        queryClient.invalidateQueries({ queryKey: ['arrears'] }),
+      ])
+    },
+  })
 }
 
 export function useUpdateOccupancyTenant() {

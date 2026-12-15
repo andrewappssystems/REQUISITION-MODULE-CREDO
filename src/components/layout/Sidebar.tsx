@@ -83,7 +83,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
   const visibleNav = NAV.filter(item => {
     if (isOccupancyManager) return item.to === '/occupancy'
-    if (item.managerOrOccupancy) return canViewOccupancy
+    if (item.managerOrOccupancy) {
+      return canViewOccupancy || (item.to === '/occupancy' && isFinance)
+    }
     if (item.managerOrFinance) return canViewArrears
     if (item.managerOnly) return isManager
     if (item.to === '/revenue') {

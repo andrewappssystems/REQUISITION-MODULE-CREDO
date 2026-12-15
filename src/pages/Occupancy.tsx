@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Card } from '@/components/ui/Card'
+import { useAuth } from '@/context/AuthContext'
 import { OnboardingTab } from './occupancy/OnboardingTab'
 import { OverviewTab } from './occupancy/OverviewTab'
 import { RenovationsTab } from './occupancy/RenovationsTab'
@@ -21,8 +22,15 @@ const TABS = [
 ] as const
 
 export function Occupancy() {
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('overview')
+  const { profile } = useAuth()
+  const financeReadOnly = profile?.role === 'finance'
+  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>(
+    () => financeReadOnly ? 'tenants' : 'overview'
+  )
   const [tenantRollUnitId, setTenantRollUnitId] = useState<string>()
+  const visibleTabs = financeReadOnly
+    ? TABS.filter(tab => tab.id === 'tenants' || tab.id === 'vacant')
+    : TABS
   const ActiveTab = TABS.find(tab => tab.id === activeTab)?.component ?? OverviewTab
 
   function openTenantRollUnit(unitId: string) {
@@ -34,11 +42,15 @@ export function Occupancy() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Occupancy</h1>
-        <p className="mt-1 text-sm text-gray-500">Manage units, tenancies, and occupancy records.</p>
+        <p className="mt-1 text-sm text-gray-500">
+          {financeReadOnly
+            ? 'View the tenant roll and vacant units, or onboard new units.'
+            : 'Manage units, tenancies, and occupancy records.'}
+        </p>
       </div>
       <Card className="overflow-hidden">
         <div role="tablist" aria-label="Occupancy modules" className="flex overflow-x-auto border-b border-gray-200">
-          {TABS.map(tab => (
+          {visibleTabs.map(tab => (
             <button
               key={tab.id}
               id={`occupancy-tab-${tab.id}`}
