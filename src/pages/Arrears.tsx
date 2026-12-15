@@ -55,7 +55,7 @@ export function Arrears() {
       {chargesQuery.isSuccess && !chargesQuery.isFetching && (
         <div className="grid gap-4 sm:grid-cols-3">
           <KpiCard title="Total outstanding" value={summaryQuery.data ? fmtCurrency(summaryQuery.data.outstanding) : '…'}/>
-          <KpiCard title="Tenants in arrears" value={summaryQuery.data ? String(summaryQuery.data.tenantsInArrears) : '…'}/>
+          <KpiCard title="Tenants owing" value={summaryQuery.data ? String(summaryQuery.data.tenantsInArrears) : '…'}/>
           <KpiCard title="3+ months behind" value={summaryQuery.data ? String(summaryQuery.data.tenantsThreeMonthsBehind) : '…'}/>
         </div>
       )}

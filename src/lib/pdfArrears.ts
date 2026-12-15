@@ -3,6 +3,7 @@ import {
   type Color, type PDFFont, type PDFImage, type PDFPage,
 } from 'pdf-lib'
 import { fmtCurrency } from './utils'
+import { arrearsStatusText } from './arrearsMath'
 import type { ArrearsPdfData, ArrearsPdfEstate, ArrearsPdfTenant } from '@/types'
 
 const PAGE_WIDTH = 841.89
@@ -27,11 +28,12 @@ const COLORS = {
   border: rgb(0.82, 0.85, 0.90),
 }
 
-const STATUS_COLORS: Record<ArrearsPdfTenant['status_colour'], { fill: Color; text: Color; label: string }> = {
+const STATUS_COLORS: Record<ArrearsPdfTenant['status'], { fill: Color; text: Color; label: string }> = {
   red: { fill: rgb(0.99, 0.88, 0.88), text: rgb(0.55, 0.10, 0.10), label: 'RED' },
   amber: { fill: rgb(1, 0.94, 0.78), text: rgb(0.48, 0.30, 0.02), label: 'AMBER' },
   green: { fill: rgb(0.87, 0.95, 0.88), text: rgb(0.10, 0.38, 0.18), label: 'GREEN' },
   blue: { fill: rgb(0.87, 0.92, 0.99), text: rgb(0.10, 0.27, 0.55), label: 'BLUE' },
+  not_set: { fill: rgb(0.91, 0.91, 0.91), text: rgb(0.30, 0.30, 0.30), label: 'NOT SET' },
 }
 
 const COLUMNS = [
@@ -289,8 +291,8 @@ class ArrearsPdf {
       fmtCurrency(tenant.monthly_rent),
       fmtCurrency(tenant.balance),
       String(Math.max(0, Math.ceil(Number(tenant.months_behind)))),
-      dateLabel(tenant.paid_till),
-      STATUS_COLORS[tenant.status_colour].label,
+      dateLabel(tenant.paid_till_month),
+      arrearsStatusText(tenant),
       tenant.rent_cycle_note || '—',
       followupText(tenant),
     ]
@@ -327,7 +329,7 @@ class ArrearsPdf {
       let x = MARGIN
       COLUMNS.forEach((column, columnIndex) => {
         if (columnIndex === 7) {
-          const status = STATUS_COLORS[tenant.status_colour]
+          const status = STATUS_COLORS[tenant.status]
           this.page.drawRectangle({
             x: x + 2,
             y: this.y - rowHeight + 2,
@@ -346,7 +348,7 @@ class ArrearsPdf {
             this.drawText(text, textX, this.y - 3 - index * LINE_HEIGHT, {
               size: FONT_SIZE,
               font: columnIndex === 7 ? this.bold : this.regular,
-              color: columnIndex === 7 ? STATUS_COLORS[tenant.status_colour].text : COLORS.black,
+              color: columnIndex === 7 ? STATUS_COLORS[tenant.status].text : COLORS.black,
               maxWidth: column.width - CELL_PADDING * 2,
             })
           }

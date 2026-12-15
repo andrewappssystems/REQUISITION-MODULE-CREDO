@@ -5,13 +5,14 @@ import { Button } from '@/components/ui/Button'
 import { ScrollTable } from '@/components/ui/ScrollTable'
 import { Input, Label, Textarea, FormField } from '@/components/ui/Input'
 import { TenantPicker } from '@/components/arrears/TenantPicker'
+import { monthDifference, monthLabel } from '@/lib/arrearsMath'
 import {
   getArrearsTenantDetail, createArrearsFollowup, createArrearsAdjustment,
   deleteArrearsAdjustment, setOpeningPaidTill as saveOpeningPaidTill,
 } from '@/lib/api'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
 import type { ArrearsTenant, Profile } from '@/types'
-import { ArrearsError, todayString } from './shared'
+import { ArrearsError, StatusColour, todayString } from './shared'
 
 export function TenantDetailDrawer({
   tenant, profile, onClose,
@@ -180,10 +181,7 @@ export function TenantDetailDrawer({
           <div className="grid gap-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-3">
             <Info title="Monthly rent" value={fmtCurrency(Number(tenant.monthly_rent))}/>
             <Info title="Rent due day" value={`Day ${tenant.rent_due_day}`}/>
-            <Info
-              title="Opening balance"
-              value={`${fmtCurrency(Number(tenant.opening_amount))}${tenant.opening_as_of ? ` as of ${fmtDate(tenant.opening_as_of)}` : ''}`}
-            />
+            <Info title="Opening position" value={openingPositionText(tenant)}/>
           </div>
 
           {(profile?.role === 'finance' || profile?.role === 'manager') && (
@@ -232,7 +230,7 @@ export function TenantDetailDrawer({
               <ScrollTable className="rounded-lg border border-gray-200">
                 <table className="w-full min-w-[560px] text-sm">
                   <thead><tr className="bg-gray-50">
-                    {['Date', 'Entry', 'Charge / payment', 'Running balance', ''].map(label => (
+                    {['Date', 'Entry', 'Charge / payment', 'Running balance', 'Status', ''].map(label => (
                       <th key={label} className="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500">{label}</th>
                     ))}
                   </tr></thead>
@@ -248,6 +246,9 @@ export function TenantDetailDrawer({
                           {entry.amount < 0 ? '−' : ''}{fmtCurrency(Math.abs(entry.amount))}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 font-medium">{fmtCurrency(entry.balance)}</td>
+                        <td className="px-3 py-2">
+                          <StatusColour colour={entry.status} label={entry.status_text}/>
+                        </td>
                         <td className="px-3 py-2">
                           {profile?.role === 'manager' && entry.deletable && (
                             <Button
@@ -357,4 +358,13 @@ export function TenantDetailDrawer({
 
 function Info({ title, value }: { title: string; value: string }) {
   return <div><p className="text-xs text-gray-500">{title}</p><p className="mt-1 text-sm font-semibold text-gray-900">{value}</p></div>
+}
+
+function openingPositionText(tenant: ArrearsTenant) {
+  if (!tenant.opening_paid_till_date) return 'Not set'
+  const months = monthDifference(tenant.opening_paid_till_date, '2026-12-01')
+  const position = months < 0
+    ? `paid ahead ${-months} months`
+    : `${months} months owed`
+  return `Paid till ${monthLabel(tenant.opening_paid_till_date)} at the start: ${position}, ${fmtCurrency(Number(tenant.opening_amount))}`
 }

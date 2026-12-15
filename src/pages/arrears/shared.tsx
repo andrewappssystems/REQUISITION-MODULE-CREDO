@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { fmtCurrency } from '@/lib/utils'
+import { monthLabel } from '@/lib/arrearsMath'
 import type { ArrearsColour } from '@/types'
 
 export const ARREARS_PAGE_SIZE = 25
@@ -43,31 +44,37 @@ export function Pagination({
   )
 }
 
-export function StatusColour({ colour }: { colour: ArrearsColour }) {
-  const styles: Record<ArrearsColour, string> = {
+export function StatusColour({
+  colour, label,
+}: {
+  colour: ArrearsColour | 'not_set'
+  label?: string
+}) {
+  const styles: Record<ArrearsColour | 'not_set', string> = {
     red: 'border-red-200 bg-red-50 text-red-800',
     amber: 'border-amber-200 bg-amber-50 text-amber-800',
     green: 'border-green-200 bg-green-50 text-green-800',
     blue: 'border-blue-200 bg-blue-50 text-blue-800',
+    not_set: 'border-gray-300 bg-gray-100 text-gray-700',
   }
-  const labels: Record<ArrearsColour, string> = {
+  const labels: Record<ArrearsColour | 'not_set', string> = {
     red: '3+ months behind',
     amber: '1–2 months behind',
     green: 'Up to date',
     blue: 'Paid ahead',
+    not_set: 'Not set',
   }
   return (
     <span className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${styles[colour]}`}>
-      {labels[colour]}
+      {label ?? labels[colour]}
     </span>
   )
 }
 
 export function PaidTill({ date }: { date: string }) {
-  const parsed = new Date(`${date}T00:00:00`)
   return (
     <time dateTime={date} className="whitespace-nowrap">
-      {parsed.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}
+      {monthLabel(date)}
     </time>
   )
 }

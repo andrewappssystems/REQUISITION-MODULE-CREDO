@@ -1,181 +1,30 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
-import Papa from 'papaparse'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
 import { ScrollTable } from '@/components/ui/ScrollTable'
 import { FormField, Input, Label, Select } from '@/components/ui/Input'
+import { MonthYearPicker } from '@/components/arrears/MonthYearPicker'
 import { useEstates } from '@/hooks/useEstates'
-import {
-  getArrearsOpeningBalancePage, getArrearsOpeningBalanceTotal,
-  getArrearsOpeningCsvTenancies, setOpeningPaidTill, upsertArrearsOpeningBalances,
-} from '@/lib/api'
+import { getArrearsOpeningBalancePage, setOpeningPaidTill } from '@/lib/api'
+import { monthDifference } from '@/lib/arrearsMath'
 import { fmtCurrency } from '@/lib/utils'
-import type {
-  ArrearsOpeningBalanceInput, ArrearsOpeningBalanceRow, ArrearsOpeningCsvTenancy,
-} from '@/types'
+import type { ArrearsOpeningBalanceRow } from '@/types'
 import { ARREARS_PAGE_SIZE, ArrearsError, EmptyState, Pagination } from './shared'
 
-const CSV_HEADERS = [
-  'Estate (final name in system)',
-  'Unit',
-  'Tenant',
-  'Amount demanded (UGX)',
-  'Pending months (text)',
-  'Paid till (text)',
-] as const
-
-type CsvSourceRow = {
-  rowNumber: number
-  estateName: string
-  unitLabel: string
-  csvTenantName: string
-  amountText: string
-  pendingMonthsText: string
-  paidTillText: string
+function rowMonth(row: ArrearsOpeningBalanceRow) {
+  return row.opening_set ? row.opening_paid_till_date?.slice(0, 7) ?? '' : ''
 }
 
-type CsvPreviewStatus = 'matched' | 'unmatched' | 'unchanged'
-
-type CsvPreviewRow = CsvSourceRow & {
-  status: CsvPreviewStatus
-  tenancyId: string | null
-  tenantName: string
-  amount: number | null
-  reason: string | null
+function openingSummary(row: ArrearsOpeningBalanceRow) {
+  if (!row.opening_set || !row.opening_paid_till_date) return '—'
+  const monthsOwed = monthDifference(row.opening_paid_till_date, '2026-12-01')
+  if (monthsOwed < 0) return `Paid ahead ${-monthsOwed} month${monthsOwed === -1 ? '' : 's'}`
+  return `${monthsOwed} month${monthsOwed === 1 ? '' : 's'}, ${fmtCurrency(monthsOwed * row.monthly_rent)}`
 }
 
-type OpeningBalanceDraft = {
-  amount: string
-  pendingMonthsText: string
-  paidTillText: string
-  paidTillMonth: string
-}
-
-function normalizeEstateName(value: string) {
-  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase()
-}
-
-function normalizeUnitKey(value: string) {
-  return value
-    .toLocaleLowerCase()
-    .replace(/\b(unit|hse|house|room)\b/g, '')
-    .replace(/[^a-z0-9]/g, '')
-}
-
-function parseCsvAmount(value: string): number | null {
-  const numericText = value.trim().replace(/^(UGX|USh)\s*/i, '').replace(/[,\s]/g, '')
-  if (!numericText) return 0
-  const amount = Number(numericText)
-  return Number.isFinite(amount) && amount >= 0
-    ? Number(amount.toFixed(2))
-    : null
-}
-
-function makeCsvPreview(
-  sourceRows: CsvSourceRow[],
-  tenancies: ArrearsOpeningCsvTenancy[]
-): CsvPreviewRow[] {
-  const byEstateAndUnit = new Map<string, ArrearsOpeningCsvTenancy[]>()
-  for (const tenancy of tenancies) {
-    const key = `${normalizeEstateName(tenancy.estate_name)}\u0000${tenancy.unit_key}`
-    const matches = byEstateAndUnit.get(key) ?? []
-    matches.push(tenancy)
-    byEstateAndUnit.set(key, matches)
-  }
-
-  const preview = sourceRows.map(row => {
-    const amount = parseCsvAmount(row.amountText)
-    if (!row.estateName || !row.unitLabel) {
-      return {
-        ...row,
-        status: 'unmatched' as const,
-        tenancyId: null,
-        tenantName: '',
-        amount,
-        reason: 'Estate and unit are required.',
-      }
-    }
-    const key = `${normalizeEstateName(row.estateName)}\u0000${normalizeUnitKey(row.unitLabel)}`
-    const matches = byEstateAndUnit.get(key) ?? []
-    if (!matches.length) {
-      return {
-        ...row,
-        status: 'unmatched' as const,
-        tenancyId: null,
-        tenantName: '',
-        amount,
-        reason: 'No open tenancy matches this estate and unit.',
-      }
-    }
-    if (matches.length > 1) {
-      return {
-        ...row,
-        status: 'unmatched' as const,
-        tenancyId: null,
-        tenantName: '',
-        amount,
-        reason: 'More than one open tenancy matches this estate and unit.',
-      }
-    }
-
-    const tenancy = matches[0]
-    if (amount === null) {
-      return {
-        ...row,
-        status: 'unmatched' as const,
-        tenancyId: tenancy.tenancy_id,
-        tenantName: tenancy.tenant_name,
-        amount: null,
-        reason: 'Amount must be a non-negative number.',
-      }
-    }
-
-    const pendingMonthsText = row.pendingMonthsText.trim()
-    const paidTillText = row.paidTillText.trim()
-    const unchanged = Number(tenancy.opening_amount.toFixed(2)) === amount &&
-      (tenancy.pending_months_text ?? '') === pendingMonthsText &&
-      (tenancy.paid_till_text ?? '') === paidTillText
-
-    return {
-      ...row,
-      status: unchanged ? 'unchanged' as const : 'matched' as const,
-      tenancyId: tenancy.tenancy_id,
-      tenantName: tenancy.tenant_name,
-      amount,
-      reason: null,
-    }
-  })
-
-  const tenancyRowCounts = new Map<string, number>()
-  for (const row of preview) {
-    if (row.tenancyId) {
-      tenancyRowCounts.set(row.tenancyId, (tenancyRowCounts.get(row.tenancyId) ?? 0) + 1)
-    }
-  }
-
-  return preview.map(row => row.tenancyId && (tenancyRowCounts.get(row.tenancyId) ?? 0) > 1
-    ? {
-      ...row,
-      status: 'unmatched',
-      reason: 'Multiple CSV rows target the same open tenancy.',
-    }
-    : row)
-}
-
-function openingDraft(row: ArrearsOpeningBalanceRow): OpeningBalanceDraft {
-  return {
-    amount: row.opening_amount ? String(row.opening_amount) : '',
-    pendingMonthsText: row.pending_months_text ?? '',
-    paidTillText: row.paid_till_text ?? '',
-    paidTillMonth: row.paid_till_month?.slice(0, 7) ?? '',
-  }
-}
-
-function lastUpdated(value: string | null) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
 }
 
 export function OpeningBalancesTab() {
@@ -185,11 +34,12 @@ export function OpeningBalancesTab() {
   const [estateId, setEstateId] = useState('')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [drafts, setDrafts] = useState<Record<string, OpeningBalanceDraft>>({})
-  const [csvPreview, setCsvPreview] = useState<CsvPreviewRow[]>([])
-  const [csvError, setCsvError] = useState<unknown>(null)
-  const [csvSuccess, setCsvSuccess] = useState('')
-  const [isParsing, setIsParsing] = useState(false)
+  const [notSetOnly, setNotSetOnly] = useState(false)
+  const [months, setMonths] = useState<Record<string, string>>({})
+  const [allMonth, setAllMonth] = useState('')
+  const [savedRows, setSavedRows] = useState<Record<string, boolean>>({})
+  const [bulkError, setBulkError] = useState('')
+  const [bulkResult, setBulkResult] = useState('')
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
@@ -201,168 +51,91 @@ export function OpeningBalancesTab() {
     pageSize: ARREARS_PAGE_SIZE,
     search: debouncedSearch || undefined,
     estateId: estateId || undefined,
-  }), [page, debouncedSearch, estateId])
+    notSetOnly,
+  }), [page, debouncedSearch, estateId, notSetOnly])
   const balances = useQuery({
     queryKey: ['arrears', 'opening-balances', filters],
     queryFn: () => getArrearsOpeningBalancePage(filters),
   })
-  const total = useQuery({
-    queryKey: ['arrears', 'opening-balances-total', debouncedSearch, estateId],
-    queryFn: () => getArrearsOpeningBalanceTotal({
-      search: debouncedSearch || undefined,
-      estateId: estateId || undefined,
-    }),
-  })
 
   useEffect(() => {
     if (!balances.data) return
-    setDrafts(Object.fromEntries(
-      balances.data.rows.map(row => [row.tenancy_id, openingDraft(row)])
+    setMonths(Object.fromEntries(
+      balances.data.rows.map(row => [row.tenancy_id, rowMonth(row)])
     ))
   }, [balances.data])
 
-  const saveRow = useMutation({
-    mutationFn: (input: ArrearsOpeningBalanceInput) => upsertArrearsOpeningBalances([input]),
-    onSuccess: async () => {
-      setCsvError(null)
+  const saveMonth = useMutation({
+    mutationFn: ({ tenancyId, month }: { tenancyId: string; month: string }) =>
+      setOpeningPaidTill(tenancyId, `${month}-01`),
+    onSuccess: async (_, variables) => {
+      setSavedRows(current => ({ ...current, [variables.tenancyId]: true }))
       await queryClient.invalidateQueries({ queryKey: ['arrears'] })
     },
   })
-  const setPaidTill = useMutation({
-    mutationFn: ({ tenancyId, paidTill }: { tenancyId: string; paidTill: string }) =>
-      setOpeningPaidTill(tenancyId, `${paidTill}-01`),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['arrears'] })
-    },
-  })
-  const confirmImport = useMutation({
-    mutationFn: (inputs: ArrearsOpeningBalanceInput[]) => upsertArrearsOpeningBalances(inputs),
-    onSuccess: async (_, inputs) => {
-      setCsvError(null)
-      setCsvSuccess(`Saved ${inputs.length} opening balance${inputs.length === 1 ? '' : 's'}.`)
-      setCsvPreview(current => current.map(row =>
-        row.status === 'matched' ? { ...row, status: 'unchanged' } : row
-      ))
-      await queryClient.invalidateQueries({ queryKey: ['arrears'] })
-    },
-    onError: error => setCsvError(error),
-  })
 
-  function setField(tenancyId: string, field: keyof OpeningBalanceDraft, value: string) {
-    setDrafts(current => ({
-      ...current,
-      [tenancyId]: { ...current[tenancyId], [field]: value },
-    }))
-  }
-
-  function saveOpening(row: ArrearsOpeningBalanceRow) {
-    const draft = drafts[row.tenancy_id] ?? openingDraft(row)
-    const amount = draft.amount.trim() ? Number(draft.amount) : 0
-    saveRow.mutate({
-      tenancy_id: row.tenancy_id,
-      amount,
-      pending_months_text: draft.pendingMonthsText,
-      paid_till_text: draft.paidTillText,
-    })
-  }
-
-  async function previewCsv(sourceRows: CsvSourceRow[]) {
-    setIsParsing(true)
-    setCsvError(null)
-    setCsvSuccess('')
-    try {
-      const tenancies = await getArrearsOpeningCsvTenancies()
-      setCsvPreview(makeCsvPreview(sourceRows, tenancies))
-    } catch (error) {
-      setCsvPreview([])
-      setCsvError(error)
-    } finally {
-      setIsParsing(false)
-    }
-  }
-
-  function parseCsv(file: File) {
-    setCsvPreview([])
-    setCsvError(null)
-    setCsvSuccess('')
-    setIsParsing(true)
-    Papa.parse<Record<string, string>>(file, {
-      header: true,
-      skipEmptyLines: 'greedy',
-      transformHeader: header => header.replace(/^\uFEFF/, '').trim(),
-      complete: results => {
-        const parseError = results.errors.find(error =>
-          error.code !== 'TooManyFields' && error.code !== 'TooFewFields'
-        )
-        if (parseError) {
-          const row = typeof parseError.row === 'number' ? ` row ${parseError.row + 1}` : ''
-          setCsvError(new Error(`Could not read CSV${row}: ${parseError.message}`))
-          setIsParsing(false)
-          return
+  const saveAllShown = useMutation({
+    mutationFn: async (rows: ArrearsOpeningBalanceRow[]) => {
+      const outcomes = await Promise.all(rows.map(async row => {
+        try {
+          await setOpeningPaidTill(row.tenancy_id, `${allMonth}-01`)
+          return { row, error: null }
+        } catch (error) {
+          return { row, error }
         }
-        const fields = results.meta.fields ?? []
-        const missingHeaders = CSV_HEADERS.filter(header => !fields.includes(header))
-        if (missingHeaders.length) {
-          setCsvError(new Error(`Missing CSV headers: ${missingHeaders.join(', ')}`))
-          setIsParsing(false)
-          return
-        }
-        if (!results.data.length) {
-          setCsvError(new Error('CSV contains no data rows.'))
-          setIsParsing(false)
-          return
-        }
-        const sourceRows = results.data.map((row, index) => ({
-          rowNumber: index + 2,
-          estateName: row[CSV_HEADERS[0]]?.trim() ?? '',
-          unitLabel: row[CSV_HEADERS[1]]?.trim() ?? '',
-          csvTenantName: row[CSV_HEADERS[2]]?.trim() ?? '',
-          amountText: row[CSV_HEADERS[3]]?.trim() ?? '',
-          pendingMonthsText: row[CSV_HEADERS[4]]?.trim() ?? '',
-          paidTillText: row[CSV_HEADERS[5]]?.trim() ?? '',
-        }))
-        void previewCsv(sourceRows)
-      },
-      error: error => {
-        setCsvError(error)
-        setIsParsing(false)
-      },
-    })
-  }
-
-  function confirmCsvImport() {
-    const inputs = csvPreview
-      .filter((row): row is CsvPreviewRow & { tenancyId: string; amount: number } =>
-        row.status === 'matched' && row.tenancyId !== null && row.amount !== null
-      )
-      .map(row => ({
-        tenancy_id: row.tenancyId,
-        amount: row.amount,
-        pending_months_text: row.pendingMonthsText,
-        paid_till_text: row.paidTillText,
       }))
-    confirmImport.mutate(inputs)
+      return outcomes
+    },
+    onSuccess: async outcomes => {
+      const succeeded = outcomes.filter(outcome => !outcome.error)
+      const failed = outcomes.filter((outcome): outcome is typeof outcome & { error: unknown } =>
+        outcome.error !== null
+      )
+      setSavedRows(current => ({
+        ...current,
+        ...Object.fromEntries(succeeded.map(({ row }) => [row.tenancy_id, true])),
+      }))
+      setBulkResult(`Saved ${succeeded.length} of ${outcomes.length} tenants.`)
+      setBulkError(failed.length
+        ? failed.map(({ row, error }) => `${row.tenant_name}: ${errorText(error)}`).join(' ')
+        : '')
+      await queryClient.invalidateQueries({ queryKey: ['arrears'] })
+    },
+  })
+
+  function applyMonthToShown() {
+    if (!balances.data || !allMonth) return
+    const changed = balances.data.rows.filter(row => rowMonth(row) !== allMonth)
+    if (!changed.length) {
+      setBulkResult('All tenants shown already have this paid-till month.')
+      setBulkError('')
+      return
+    }
+    const names = changed.map(row => row.tenant_name).join(', ')
+    if (!window.confirm(`This will change ${changed.length} tenant${changed.length === 1 ? '' : 's'} shown on this page: ${names}. Continue?`)) {
+      return
+    }
+    setBulkError('')
+    setBulkResult('')
+    saveAllShown.mutate(changed)
   }
 
-  const matchedCount = csvPreview.filter(row => row.status === 'matched').length
-  const unmatchedRows = csvPreview.filter(row => row.status === 'unmatched')
-  const unchangedCount = csvPreview.filter(row => row.status === 'unchanged').length
+  const data = balances.data
 
   return (
     <div className="space-y-4">
       <Card>
         <CardBody className="space-y-2">
-          <h2 className="text-sm font-semibold text-gray-900">Opening balance rule</h2>
+          <h2 className="text-sm font-semibold text-gray-900">Opening position</h2>
           <p className="text-sm text-gray-600">
-            Rent charges start on 1 January 2027. Setting a paid-till month creates the opening
-            balance from the tenant&apos;s current rent. Payments reduce the balance when entered,
-            regardless of the paid-on date.
+            Set each tenant&apos;s paid-till month at 31 December 2026. The opening amount is
+            calculated from that month and the tenant&apos;s current monthly rent.
           </p>
         </CardBody>
       </Card>
 
       <Card>
-        <CardBody className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_260px_auto] lg:items-end">
+        <CardBody className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_220px_180px_auto] lg:items-end">
           <FormField>
             <Label htmlFor="opening-balance-search">Search tenant, unit or estate</Label>
             <Input
@@ -391,101 +164,104 @@ export function OpeningBalancesTab() {
               ))}
             </Select>
           </FormField>
+          <label className="flex items-center gap-2 pb-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              checked={notSetOnly}
+              onChange={event => {
+                setNotSetOnly(event.target.checked)
+                setPage(1)
+              }}
+              className="h-4 w-4 rounded border-gray-300 text-navy-600"
+            />
+            Not set only
+          </label>
           <div className="rounded-lg bg-gray-50 px-4 py-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Total opening balances</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Tenants set</p>
             <p className="text-lg font-semibold text-gray-900">
-              {total.isLoading ? 'Loading…' : total.isError ? 'Unavailable' : fmtCurrency(total.data ?? 0)}
+              {data ? `${data.setCount} of ${data.totalCount} tenants set` : 'Loading…'}
             </p>
           </div>
         </CardBody>
       </Card>
 
+      <Card>
+        <CardBody className="grid gap-3 sm:grid-cols-[minmax(240px,1fr)_auto] sm:items-end">
+          <FormField>
+            <Label>Apply this month to all tenants shown</Label>
+            <MonthYearPicker
+              idPrefix="opening-bulk-month"
+              value={allMonth}
+              onChange={setAllMonth}
+            />
+          </FormField>
+          <Button
+            type="button"
+            disabled={!allMonth || !data?.rows.length || saveAllShown.isPending}
+            onClick={applyMonthToShown}
+          >
+            {saveAllShown.isPending ? 'Saving…' : 'Apply to all shown'}
+          </Button>
+        </CardBody>
+      </Card>
+
       <ArrearsError error={estatesError}/>
       <ArrearsError error={balances.error}/>
-      <ArrearsError error={total.error}/>
-      <ArrearsError error={saveRow.error}/>
-      <ArrearsError error={setPaidTill.error}/>
+      <ArrearsError error={saveMonth.error}/>
+      {bulkError && <ArrearsError error={bulkError}/>}
+      {bulkResult && <p role="status" className="text-sm text-green-700">{bulkResult}</p>}
+
       {balances.isLoading ? (
-        <Card><p className="p-8 text-center text-sm text-gray-500">Loading opening balances…</p></Card>
-      ) : balances.isError ? null : !balances.data?.rows.length ? (
+        <Card><p className="p-8 text-center text-sm text-gray-500">Loading opening positions…</p></Card>
+      ) : balances.isError ? null : !data?.rows.length ? (
         <Card><EmptyState>No open tenancies match these filters.</EmptyState></Card>
       ) : (
         <Card>
           <ScrollTable stickyColumns={2}>
-            <table className="w-full min-w-[1250px] text-sm">
+            <table className="w-full min-w-[1050px] text-sm">
               <thead>
                 <tr className="bg-navy-600 text-white">
-                  {['Estate', 'Unit', 'Tenant', 'Monthly rent', 'Opening amount (UGX)', 'Pending months (text)', 'Paid till (text)', 'Set paid till month', 'Last updated', ''].map(label => (
+                  {['Estate', 'Unit', 'Tenant', 'Monthly rent', 'Paid till', 'Pending at 31 Dec 2026', 'State', ''].map(label => (
                     <th key={label} className="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide">{label}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {balances.data.rows.map(row => {
-                  const draft = drafts[row.tenancy_id] ?? openingDraft(row)
+                {data.rows.map(row => {
+                  const month = months[row.tenancy_id] ?? ''
                   return (
                     <tr key={row.tenancy_id} className="border-t border-gray-100 even:bg-gray-50">
                       <td className="whitespace-nowrap px-3 py-3">{row.estate_name}</td>
                       <td className="whitespace-nowrap px-3 py-3">{row.unit_label}</td>
                       <td className="whitespace-nowrap px-3 py-3 font-medium">{row.tenant_name}</td>
                       <td className="whitespace-nowrap px-3 py-3">{fmtCurrency(row.monthly_rent)}</td>
-                      <td className="px-3 py-2">
-                        <Input
-                          aria-label={`Opening amount for ${row.tenant_name}`}
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={draft.amount}
-                          onChange={event => setField(row.tenancy_id, 'amount', event.target.value)}
-                          className="min-w-36"
+                      <td className="min-w-60 px-3 py-2">
+                        <MonthYearPicker
+                          idPrefix={`opening-${row.tenancy_id}`}
+                          value={month}
+                          onChange={value => {
+                            setMonths(current => ({ ...current, [row.tenancy_id]: value }))
+                            setSavedRows(current => ({ ...current, [row.tenancy_id]: false }))
+                          }}
                         />
                       </td>
-                      <td className="px-3 py-2">
-                        <Input
-                          aria-label={`Pending months for ${row.tenant_name}`}
-                          value={draft.pendingMonthsText}
-                          onChange={event => setField(row.tenancy_id, 'pendingMonthsText', event.target.value)}
-                          className="min-w-40"
-                        />
+                      <td className="whitespace-nowrap px-3 py-3">{openingSummary(row)}</td>
+                      <td className="px-3 py-3">
+                        <span className={`rounded-full border px-2 py-1 text-xs ${
+                          row.opening_set
+                            ? 'border-green-200 bg-green-50 text-green-800'
+                            : 'border-gray-300 bg-gray-100 text-gray-700'
+                        }`}>
+                          {row.opening_set ? 'Set' : 'Not set'}
+                        </span>
                       </td>
-                      <td className="px-3 py-2">
-                        <Input
-                          aria-label={`Paid till for ${row.tenant_name}`}
-                          value={draft.paidTillText}
-                          onChange={event => setField(row.tenancy_id, 'paidTillText', event.target.value)}
-                          className="min-w-40"
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="flex items-center gap-2">
-                          <Input
-                            aria-label={`Set paid till month for ${row.tenant_name}`}
-                            type="month"
-                            min="2024-01"
-                            max="2028-12"
-                            value={draft.paidTillMonth}
-                            onChange={event => setField(row.tenancy_id, 'paidTillMonth', event.target.value)}
-                          />
-                          <Button
-                            size="sm"
-                            disabled={setPaidTill.isPending || !draft.paidTillMonth}
-                            onClick={() => setPaidTill.mutate({
-                              tenancyId: row.tenancy_id,
-                              paidTill: draft.paidTillMonth,
-                            })}
-                          >
-                            Set
-                          </Button>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-gray-600">{lastUpdated(row.updated_at)}</td>
-                      <td className="px-3 py-2">
+                      <td className="whitespace-nowrap px-3 py-2">
                         <Button
                           size="sm"
-                          disabled={saveRow.isPending}
-                          onClick={() => saveOpening(row)}
+                          disabled={!month || saveMonth.isPending || rowMonth(row) === month}
+                          onClick={() => saveMonth.mutate({ tenancyId: row.tenancy_id, month })}
                         >
-                          Save
+                          {savedRows[row.tenancy_id] ? 'Saved' : 'Save'}
                         </Button>
                       </td>
                     </tr>
@@ -494,98 +270,9 @@ export function OpeningBalancesTab() {
               </tbody>
             </table>
           </ScrollTable>
-          <Pagination page={page} count={balances.data.count} onChange={setPage}/>
+          <Pagination page={page} count={data.count} onChange={setPage}/>
         </Card>
       )}
-
-      <Card>
-        <CardBody className="space-y-4">
-          <div>
-            <h2 className="text-sm font-semibold text-gray-900">Import opening balances from CSV</h2>
-            <p className="mt-1 text-sm text-gray-600">
-              Required headers: {CSV_HEADERS.join(', ')}. Extra columns are ignored.
-            </p>
-          </div>
-          <FormField>
-            <Label htmlFor="opening-balance-csv">CSV file</Label>
-            <Input
-              id="opening-balance-csv"
-              type="file"
-              accept=".csv,text/csv"
-              onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                const file = event.target.files?.[0]
-                if (file) parseCsv(file)
-                event.target.value = ''
-              }}
-            />
-          </FormField>
-          {isParsing && <p className="text-sm text-gray-500">Reading CSV and matching open tenancies…</p>}
-          <ArrearsError error={csvError}/>
-          {csvSuccess && <p role="status" className="text-sm text-green-700">{csvSuccess}</p>}
-
-          {!!csvPreview.length && (
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
-                  Matched: <strong>{matchedCount}</strong>
-                </div>
-                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                  Unmatched: <strong>{unmatchedRows.length}</strong>
-                </div>
-                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
-                  Unchanged: <strong>{unchangedCount}</strong>
-                </div>
-              </div>
-              <ScrollTable stickyColumns={2}>
-                <table className="w-full min-w-[1050px] text-sm">
-                  <thead>
-                    <tr className="bg-navy-600 text-white">
-                      {['CSV row', 'Status', 'Estate', 'Unit', 'CSV tenant', 'Matched tenant', 'Amount demanded', 'Pending months', 'Paid till', 'Reason'].map(label => (
-                        <th key={label} className="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide">{label}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {csvPreview.map(row => (
-                      <tr key={row.rowNumber} className="border-t border-gray-100 even:bg-gray-50">
-                        <td className="px-3 py-2">{row.rowNumber}</td>
-                        <td className="px-3 py-2 capitalize">{row.status}</td>
-                        <td className="px-3 py-2">{row.estateName || '—'}</td>
-                        <td className="px-3 py-2">{row.unitLabel || '—'}</td>
-                        <td className="px-3 py-2">{row.csvTenantName || '—'}</td>
-                        <td className="px-3 py-2">{row.tenantName || '—'}</td>
-                        <td className="px-3 py-2">{row.amount === null ? row.amountText || '—' : fmtCurrency(row.amount)}</td>
-                        <td className="px-3 py-2">{row.pendingMonthsText || '—'}</td>
-                        <td className="px-3 py-2">{row.paidTillText || '—'}</td>
-                        <td className="px-3 py-2 text-red-700">{row.reason || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </ScrollTable>
-              {!!unmatchedRows.length && (
-                <section>
-                  <h3 className="mb-2 text-sm font-semibold text-gray-900">Unmatched rows and reasons</h3>
-                  <ul className="list-inside list-disc space-y-1 text-sm text-gray-700">
-                    {unmatchedRows.map(row => (
-                      <li key={row.rowNumber}>
-                        Row {row.rowNumber} — {row.estateName || 'unknown estate'} / {row.unitLabel || 'unknown unit'}: {row.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              <Button
-                type="button"
-                disabled={!matchedCount || confirmImport.isPending || isParsing}
-                onClick={confirmCsvImport}
-              >
-                {confirmImport.isPending ? 'Saving matched rows…' : `Confirm and save ${matchedCount} matched rows`}
-              </Button>
-            </div>
-          )}
-        </CardBody>
-      </Card>
     </div>
   )
 }

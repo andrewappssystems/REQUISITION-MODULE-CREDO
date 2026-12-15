@@ -78,7 +78,7 @@ export interface OccupancyUnit {
   tenant_notes: string | null
   monthly_rent: number | null
   rent_due_day: number | null
-  move_in_date: string | null
+  move_in_date?: string | null
   handover_form_status: string | null
   initial_feedback: string | null
   followup_feedback: string | null
@@ -129,10 +129,11 @@ export interface ArrearsTenant {
   opening_set: boolean
   latest_due_month: string
   paid_till_month: string
+  partial_for_month: string
   partial_paid_amount: number
   partial_advance_amount: number
   ahead_months: number
-  partial_for_month: string
+  move_in_date: string | null
   status: ArrearsColour | 'not_set'
 }
 
@@ -172,6 +173,24 @@ export interface TenantPickerOption {
   rent_due_day: number
   is_vacated: boolean
   balance?: number
+  opening_as_of?: string | null
+  charges_total?: number
+  payments_total?: number
+  opening_set?: boolean
+  opening_amount?: number
+  months_behind?: number
+  latest_due_date?: string
+  latest_due_month?: string
+  paid_till_month?: string
+  paid_till?: string
+  partial_paid_amount?: number
+  partial_advance_amount?: number
+  ahead_months?: number
+  partial_for_month?: string
+  status_colour?: ArrearsColour
+  status?: ArrearsColour | 'not_set'
+  opening_paid_till_date?: string | null
+  move_in_date?: string | null
 }
 
 export interface ArrearsOpeningBalanceRow {
@@ -184,21 +203,16 @@ export interface ArrearsOpeningBalanceRow {
   tenant_name: string
   monthly_rent: number
   opening_amount: number
-  pending_months_text: string | null
-  paid_till_text: string | null
-  paid_till_month: string | null
-  updated_at: string | null
-}
-
-export interface ArrearsOpeningBalanceInput {
-  tenancy_id: string
-  amount: number
-  pending_months_text: string | null
-  paid_till_text: string | null
-}
-
-export interface ArrearsOpeningCsvTenancy extends ArrearsOpeningBalanceRow {
-  unit_key: string
+  opening_set: boolean
+  opening_paid_till_date: string | null
+  status: ArrearsColour | 'not_set'
+  balance: number
+  months_behind: number
+  latest_due_month: string
+  partial_paid_amount: number
+  partial_advance_amount: number
+  ahead_months: number
+  partial_for_month: string
 }
 
 export interface ArrearsFilters {
@@ -208,6 +222,8 @@ export interface ArrearsFilters {
   estateId?: string
   colour?: ArrearsColour | ''
   showVacated?: boolean
+  includePaidAhead?: boolean
+  includeNotSet?: boolean
 }
 
 export interface ArrearsPage<T> {
@@ -242,6 +258,8 @@ export interface ArrearsLedgerEntry {
   description: string
   amount: number
   balance: number
+  status: ArrearsColour | 'not_set'
+  status_text: string
   note: string | null
   deletable: boolean
 }
