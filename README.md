@@ -47,6 +47,8 @@ React + Supabase web application replacing the Google Sheets system.
    Occupancy page.
    Apply `supabase/migrations/029_bulk_unit_onboarding.sql` after migrations
    through `028` to enable atomic bulk unit onboarding.
+   Apply `supabase/migrations/030_estate_locations.sql` after `029` to enable
+   Estate locations in Occupancy.
 3. Then run the seed file:
    - `supabase/seed/001_seed.sql`
 
@@ -304,6 +306,8 @@ occupancy module, including bulk unit onboarding.
 | `manager` | Full application access, including user and settings management |
 | `finance` | Revenue and arrears, read-only tenant roll/vacant units, and unit onboarding; no requisitions or user management |
 | `occupancy_manager` | Occupancy module only |
+
+Estate locations accept Google Maps links only; no maps are embedded.
 
 Only active managers can add, edit, reset passwords for, or delete user accounts.
 All signed-in users are signed out after 30 minutes without activity; a warning

@@ -9,6 +9,7 @@ import { SecurityDepositsTab } from './occupancy/SecurityDepositsTab'
 import { TenantRollTab } from './occupancy/TenantRollTab'
 import { TenancyHistoryTab } from './occupancy/TenancyHistoryTab'
 import { VacantUnitsTab } from './occupancy/VacantUnitsTab'
+import { EstateLocationsTab } from './occupancy/EstateLocationsTab'
 
 const TABS = [
   { id: 'overview', label: 'Overview', component: OverviewTab },
@@ -19,18 +20,22 @@ const TABS = [
   { id: 'deposits', label: 'Security deposits', component: SecurityDepositsTab },
   { id: 'renovations', label: 'Renovations', component: RenovationsTab },
   { id: 'movement', label: 'Monthly movement', component: MonthlyMovementTab },
+  { id: 'estate-locations', label: 'Estate locations', component: EstateLocationsTab },
 ] as const
 
 export function Occupancy() {
   const { profile } = useAuth()
   const financeReadOnly = profile?.role === 'finance'
+  const canViewEstateLocations = profile?.role === 'manager'
+    || profile?.role === 'occupancy_manager'
+    || financeReadOnly
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>(
     () => financeReadOnly ? 'tenants' : 'overview'
   )
   const [tenantRollUnitId, setTenantRollUnitId] = useState<string>()
   const visibleTabs = financeReadOnly
-    ? TABS.filter(tab => tab.id === 'tenants' || tab.id === 'vacant')
-    : TABS
+    ? TABS.filter(tab => tab.id === 'tenants' || tab.id === 'vacant' || tab.id === 'estate-locations')
+    : TABS.filter(tab => tab.id !== 'estate-locations' || canViewEstateLocations)
   const ActiveTab = TABS.find(tab => tab.id === activeTab)?.component ?? OverviewTab
 
   function openTenantRollUnit(unitId: string) {
@@ -44,7 +49,7 @@ export function Occupancy() {
         <h1 className="text-2xl font-bold text-gray-900">Occupancy</h1>
         <p className="mt-1 text-sm text-gray-500">
           {financeReadOnly
-            ? 'View the tenant roll and vacant units, or onboard new units.'
+            ? 'View the tenant roll, vacant units, and estate locations, or onboard new units.'
             : 'Manage units, tenancies, and occupancy records.'}
         </p>
       </div>
