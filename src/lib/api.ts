@@ -28,6 +28,7 @@ import type {
   PeriodSummaryRow, PeriodMarkupRequest,
   AppAuditEvent, AppAuditFilters, AppAuditLookups, AppAuditPage,
   EstateDeactivationPreview, InactiveEstateSummary,
+  EstateLocationRow, EstateLocationsPage,
 } from '@/types'
 
 // ── Auth ─────────────────────────────────────────────────────
@@ -68,6 +69,38 @@ export async function getEstates(activeOnly = true): Promise<Estate[]> {
   const { data, error } = await q
   if (error) throw error
   return data ?? []
+}
+
+export async function getEstateLocationsPage(
+  search: string,
+  missingOnly: boolean,
+  page: number,
+): Promise<EstateLocationsPage> {
+  const { data, error } = await supabase.rpc('get_estate_locations_page', {
+    p_search: search || null,
+    p_missing_only: missingOnly,
+    p_page: page,
+  })
+  if (error) throw error
+  return data as EstateLocationsPage
+}
+
+export async function saveEstateLocation(
+  estateId: string,
+  mapUrl: string,
+  directions: string,
+): Promise<void> {
+  const { data: { user }, error: userError } = await supabase.auth.getUser()
+  if (userError) throw userError
+  if (!user) throw new Error('You must be signed in to save estate locations.')
+
+  const { error } = await supabase.from('estate_locations').upsert({
+    estate_id: estateId,
+    map_url: mapUrl.trim() || null,
+    directions: directions.trim() || null,
+    updated_by: user.id,
+  }, { onConflict: 'estate_id' })
+  if (error) throw error
 }
 
 export async function getEstateDeactivationPreview(estateId: string): Promise<EstateDeactivationPreview> {

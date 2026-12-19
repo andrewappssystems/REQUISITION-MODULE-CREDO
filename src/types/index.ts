@@ -33,6 +33,23 @@ export interface Estate {
   updated_at: string
 }
 
+export interface EstateLocationRow {
+  estate_id: string
+  estate_name: string
+  area: string | null
+  map_url: string | null
+  directions: string | null
+  updated_at: string | null
+  updated_by_name: string | null
+}
+
+export interface EstateLocationsPage {
+  rows: EstateLocationRow[]
+  total: number
+  pinned: number
+  active_count: number
+}
+
 export interface EstateDeactivationPreview {
   occupied_tenants: number
   tenants_owing: number
